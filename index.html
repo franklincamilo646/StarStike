@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,6 +6,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#070B19" />
+  <link rel="manifest" href='data:application/manifest+json,{"name":"StarStrike","short_name":"StarStrike","display":"fullscreen","orientation":"any","background_color":"#070B19","theme_color":"#070B19","start_url":"."}' />
   <title>StarStrike — Space Billiards</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,13 +18,22 @@
       margin: 0;
       padding: 0;
       width: 100%;
-      height: 100%;
+      height: 100dvh;
       overflow: hidden;
+      box-sizing: border-box;
       background: #070B19;
       font-family: 'Fredoka', 'Inter', system-ui, sans-serif;
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
+    }
+    @media (pointer: coarse) {
+      body {
+        padding-bottom: max(20px, env(safe-area-inset-bottom, 0px));
+      }
+      :fullscreen body, body:fullscreen {
+        padding-bottom: 0;
+      }
     }
     canvas {
       display: block;
@@ -37,7 +49,7 @@
     }
   </style>
 </head>
-<body class="relative h-screen w-screen bg-[#070B19] text-white overflow-hidden">
+<body class="relative h-[100dvh] w-screen bg-[#070B19] text-white overflow-hidden">
 
   <!-- Full-Screen Top-Down Arena (Zero On-Screen Buttons!) -->
   <main id="arena-wrap" class="w-full h-full">
@@ -1701,12 +1713,23 @@
       document.getElementById('btn-ls-shield').addEventListener('click', () => resolveLastStandModal('shield'));
       document.getElementById('btn-ls-range').addEventListener('click', () => resolveLastStandModal('range'));
 
+      function enterFullscreen() {
+        try {
+          const el = document.documentElement;
+          if (!document.fullscreenElement && el.requestFullscreen) {
+            el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+          }
+        } catch (e) {}
+      }
+
       document.getElementById('btn-start-match').addEventListener('click', () => {
         Sound.unlock();
+        enterFullscreen();
         startNewMatch();
       });
 
       document.getElementById('btn-resume-match').addEventListener('click', () => {
+        enterFullscreen();
         document.getElementById('setup-modal').classList.add('hidden');
       });
 
@@ -1730,6 +1753,10 @@
       });
 
       window.addEventListener('resize', resizeCanvas);
+      document.addEventListener('fullscreenchange', () => setTimeout(resizeCanvas, 80));
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', resizeCanvas);
+      }
       window.onload = () => {
         initStars();
         resizeCanvas();
@@ -1742,3 +1769,4 @@
   </script>
 </body>
 </html>
+```
