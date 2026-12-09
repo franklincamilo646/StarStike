@@ -1,0 +1,1744 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>StarStrike — Space Billiards</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #070B19;
+      font-family: 'Fredoka', 'Inter', system-ui, sans-serif;
+      touch-action: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    .pill-act {
+      transition: transform 0.12s cubic-bezier(0.34, 1.56, 0.64, 1);
+    }
+    .pill-act:active {
+      transform: scale(0.94);
+    }
+  </style>
+</head>
+<body class="relative h-screen w-screen bg-[#070B19] text-white overflow-hidden">
+
+  <!-- Full-Screen Top-Down Arena (Zero On-Screen Buttons!) -->
+  <main id="arena-wrap" class="w-full h-full">
+    <canvas id="game-canvas"></canvas>
+  </main>
+
+  <!-- Center-Screen Turn & Phase Announcement (Fades Away Quickly) -->
+  <div id="center-announce" class="pointer-events-none fixed inset-0 z-30 flex items-center justify-center opacity-0 transition-opacity duration-300">
+    <div id="announce-card" class="px-6 py-3 rounded-3xl bg-slate-900/85 backdrop-blur-md border-2 border-slate-700/80 shadow-2xl text-center">
+      <div id="announce-team" class="text-xl sm:text-2xl font-bold tracking-wide">Red Team</div>
+      <div id="announce-phase" class="text-xs sm:text-sm text-slate-200 mt-0.5">Build or Shield</div>
+    </div>
+  </div>
+
+  <!-- Settings / Match Setup Modal (Opened by 5-Second Hold on Empty Space) -->
+  <div id="setup-modal" class="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-slate-700 shadow-2xl p-5">
+      <div class="text-center mb-4">
+        <div class="text-3xl mb-1">🛸</div>
+        <h1 class="text-2xl font-bold text-white">StarStrike</h1>
+        <p class="text-xs text-slate-400 mt-1">Hold empty space for 3s anytime for settings</p>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2">Players</label>
+        <div class="grid grid-cols-3 gap-2">
+          <button data-pcount="2" class="pcount-btn py-2 rounded-xl font-bold text-sm bg-cyan-500 text-slate-950">2 Players</button>
+          <button data-pcount="3" class="pcount-btn py-2 rounded-xl font-bold text-sm bg-slate-800 text-slate-300 border border-slate-700">3 Players</button>
+          <button data-pcount="4" class="pcount-btn py-2 rounded-xl font-bold text-sm bg-slate-800 text-slate-300 border border-slate-700">4 Players</button>
+        </div>
+      </div>
+
+      <div id="player-seats" class="space-y-2 mb-4"></div>
+
+      <div class="grid grid-cols-2 gap-2 mb-4">
+        <button id="btn-rules" class="pill-act px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-sm font-semibold text-slate-100">
+          📖 Rules
+        </button>
+        <button id="btn-sound" class="pill-act px-3 py-2 rounded-xl bg-slate-800/80 hover:bg-slate-800 border border-slate-700 text-sm font-semibold text-slate-100">
+          🔊 Sound: On
+        </button>
+      </div>
+
+      <div class="flex gap-2">
+        <button id="btn-resume-match" class="hidden pill-act flex-1 py-3 rounded-2xl bg-slate-800 text-slate-200 font-bold text-sm border border-slate-700">
+          Resume
+        </button>
+        <button id="btn-start-match" class="pill-act flex-1 py-3 rounded-2xl bg-gradient-to-r from-cyan-400 to-indigo-500 text-slate-950 font-bold text-base shadow-lg">
+          Launch Battle!
+        </button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- Rules Modal -->
+  <div id="rules-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/85 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-slate-700 shadow-2xl p-5">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="text-xl font-bold text-white">📖 How to Play</h2>
+        <button id="btn-close-rules" class="pill-act w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm">✕</button>
+      </div>
+      <ul class="space-y-2.5 text-xs sm:text-sm text-slate-300 leading-relaxed">
+        <li><strong class="text-white">Goal:</strong> Destroy all enemy semicircle bases to win.</li>
+        <li><strong class="text-cyan-300">Phase 1 (Build or Shield):</strong> Tap your base to spawn a new fighter on your shield line, or tap a ship to give it a shield.</li>
+        <li><strong class="text-amber-300">Phase 2 (Move &amp; Shoot):</strong> Pull back on any ready ship to move it, or <strong>double-tap</strong> a ship so it glows gold and pull back to shoot a disk. You can act with every ship!</li>
+        <li><strong class="text-rose-300">Base Shields:</strong> Solid shield lines block 1 enemy shot, turn dashed when broken, and recharge whenever your base takes damage.</li>
+        <li><strong class="text-yellow-300">Orbs &amp; Asteroids:</strong> Gold Orbs grant +1 shield &amp; max 2 capacity (+1 range/shield). Rare <strong>Black Pierce Orbs</strong> make your next shot ignore shields! Floating asteroids act as moving bumpers.</li>
+        <li><strong class="text-purple-300">Comeback Mechanics:</strong> At half HP, bases emit a shockwave pushing enemies back. At 1 HP, pick a <strong>Last-Stand Overdrive</strong> (Free Shield or +1 Range)—and if you have 0 ships at 1 HP, you get <strong>2 Phase-1 actions</strong>!</li>
+        <li><strong class="text-slate-200">Settings:</strong> Hold empty space for 3 seconds anytime during a match.</li>
+      </ul>
+      <button id="btn-rules-done" class="pill-act w-full mt-5 py-2.5 rounded-2xl bg-cyan-500 text-slate-950 font-bold text-sm">
+        Got It!
+      </button>
+    </div>
+  </div>
+
+  <!-- Last-Stand Overdrive Choice Modal -->
+  <div id="last-stand-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-xs rounded-3xl bg-slate-900 border-2 border-rose-500/80 shadow-2xl p-5 text-center">
+      <div class="text-3xl mb-1">⚡</div>
+      <h2 id="last-stand-title" class="text-xl font-bold text-white mb-1">Last-Stand Overdrive!</h2>
+      <p class="text-xs text-slate-300 mb-4">Your base is down to 1 HP. Choose a boost for your fleet:</p>
+      <div class="grid grid-cols-1 gap-2.5">
+        <button id="btn-ls-shield" class="pill-act py-3 px-4 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/60 text-sky-200 font-bold text-sm">
+          🛡️ Free Shield for All Ships
+        </button>
+        <button id="btn-ls-range" class="pill-act py-3 px-4 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/60 text-amber-200 font-bold text-sm">
+          📏 +1 Range for All Ships
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Winner Modal with End-of-Match Stats -->
+  <div id="win-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-amber-400/70 shadow-2xl p-6 text-center">
+      <div class="text-4xl mb-2">🏆</div>
+      <h2 id="win-title" class="text-2xl font-bold text-white mb-1">Red Wins!</h2>
+      <p class="text-xs text-slate-400 mb-4">All rival bases have been destroyed.</p>
+      <div id="win-stats" class="grid grid-cols-3 gap-2 mb-5 text-left"></div>
+      <button id="btn-play-again" class="pill-act w-full py-3 rounded-2xl bg-gradient-to-r from-amber-300 to-rose-400 text-slate-950 font-bold text-base">
+        Play Again
+      </button>
+    </div>
+  </div>
+
+  <script>
+    (() => {
+      // =========================================================
+      // 1. SYNTHESIZED SOUND EFFECTS
+      // =========================================================
+      const Sound = {
+        ctx: null,
+        muted: false,
+        unlock() {
+          if (!this.ctx) {
+            const AC = window.AudioContext || window.webkitAudioContext;
+            if (AC) this.ctx = new AC();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        },
+        tone(freq, dur = 0.1, type = 'sine', vol = 0.13, slide = null) {
+          if (this.muted) return;
+          this.unlock();
+          if (!this.ctx) return;
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq, now);
+          if (slide) osc.frequency.exponentialRampToValueAtTime(slide, now + dur);
+          gain.gain.setValueAtTime(0.001, now);
+          gain.gain.linearRampToValueAtTime(vol, now + 0.01);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + dur + 0.02);
+        },
+        charge() { this.tone(540, 0.1, 'sine', 0.11, 880); },
+        upgrade() {
+          [587, 784, 1046].forEach((n, i) => setTimeout(() => this.tone(n, 0.14, 'triangle', 0.13), i * 65));
+        },
+        fortify() {
+          this.tone(480, 0.1, 'sine', 0.12, 720);
+          setTimeout(() => this.tone(720, 0.14, 'triangle', 0.12), 70);
+        },
+        launch() { this.tone(240, 0.16, 'triangle', 0.14, 520); },
+        shoot() { this.tone(760, 0.13, 'sawtooth', 0.09, 260); },
+        bounce() { this.tone(420, 0.06, 'sine', 0.09, 300); },
+        spawn() {
+          this.tone(440, 0.08, 'triangle', 0.12);
+          setTimeout(() => this.tone(660, 0.12, 'triangle', 0.12), 70);
+        },
+        shieldBreak() {
+          this.tone(620, 0.14, 'triangle', 0.14, 220);
+          setTimeout(() => this.tone(360, 0.16, 'sine', 0.12, 140), 50);
+        },
+        destroy() { this.tone(160, 0.24, 'sawtooth', 0.16, 55); },
+        baseHit() {
+          this.tone(140, 0.26, 'square', 0.15, 45);
+          setTimeout(() => this.tone(110, 0.22, 'sawtooth', 0.12, 40), 90);
+        },
+        win() {
+          [523, 659, 784, 1046].forEach((n, i) => setTimeout(() => this.tone(n, 0.22, 'triangle', 0.15), i * 110));
+        }
+      };
+
+      // =========================================================
+      // 2. TEAMS & CONFIG
+      // =========================================================
+      const TEAMS = [
+        { id: 0, name: 'Red', color: '#F43F5E', glow: 'rgba(244,63,94,0.45)', edge: 'bottom' },
+        { id: 1, name: 'Cyan', color: '#22D3EE', glow: 'rgba(34,211,238,0.45)', edge: 'top' },
+        { id: 2, name: 'Emerald', color: '#34D399', glow: 'rgba(52,211,153,0.45)', edge: 'left' },
+        { id: 3, name: 'Gold', color: '#FBBF24', glow: 'rgba(251,191,36,0.45)', edge: 'right' }
+      ];
+
+      const BASE_MAX_HP = 4;
+      const MAX_SHIPS_PER_TEAM = 5;
+      const GRID_SIZE = 52;
+      const HOLD_SETTINGS_MS = 3000;
+
+      const setupState = {
+        playerCount: 2,
+        botLevels: [null, null, null, null] // null = Human, 'easy' | 'normal' | 'hard'
+      };
+
+      const game = {
+        width: 800,
+        height: 600,
+        shipR: 18,
+        diskR: 8,
+        players: [],
+        ships: [],
+        disks: [],
+        orbs: [],
+        asteroids: [],
+        shockwaves: [],
+        particles: [],
+        stars: [],
+        turnIdx: 0,
+        turnPhase: 'build',
+        phase1ActionsLeft: 1,
+        phase: 'aim',
+        awaitingLastStand: false,
+        armedShipId: null,
+        turnCount: 0,
+        lastTapShipId: null,
+        lastTapTime: 0,
+        aim: null,
+        holdSettings: null, // { x, y, startTime }
+        simTimer: 0,
+        lastTime: 0,
+        announceTimer: null,
+        matchStarted: false,
+        stats: { turns: 0, shots: 0, shipsDestroyed: 0, shieldsBroken: 0, orbsCollected: 0, ramHits: 0 }
+      };
+
+      const canvas = document.getElementById('game-canvas');
+      const ctx = canvas.getContext('2d');
+      const arenaWrap = document.getElementById('arena-wrap');
+
+      // =========================================================
+      // 3. SETUP & CENTER ANNOUNCEMENT
+      // =========================================================
+      function computeBaseGeometry(edge, w, h) {
+        const baseR = Math.min(w, h) * 0.095;
+        const shieldR = baseR * 1.72;
+        if (edge === 'bottom') {
+          return { bx: w * 0.5, by: h, baseR, shieldR, startAngle: Math.PI, endAngle: Math.PI * 2 };
+        }
+        if (edge === 'top') {
+          return { bx: w * 0.5, by: 0, baseR, shieldR, startAngle: 0, endAngle: Math.PI };
+        }
+        if (edge === 'left') {
+          return { bx: 0, by: h * 0.5, baseR, shieldR, startAngle: -Math.PI * 0.5, endAngle: Math.PI * 0.5 };
+        }
+        return { bx: w, by: h * 0.5, baseR, shieldR, startAngle: Math.PI * 0.5, endAngle: Math.PI * 1.5 };
+      }
+
+      function initStars() {
+        game.stars = Array.from({ length: 65 }, () => ({
+          x: Math.random(),
+          y: Math.random(),
+          r: 0.8 + Math.random() * 1.6,
+          a: 0.25 + Math.random() * 0.65
+        }));
+      }
+
+      function getOpenSpawnSlot(p) {
+        const count = 5;
+        const span = p.endAngle - p.startAngle;
+        const order = [2, 1, 3, 0, 4];
+        for (const i of order) {
+          const t = (i + 1) / (count + 1);
+          const ang = p.startAngle + span * t;
+          const x = p.bx + Math.cos(ang) * p.shieldR;
+          const y = p.by + Math.sin(ang) * p.shieldR;
+          const blocked = game.ships.some(s => Math.hypot(s.x - x, s.y - y) < game.shipR * 2.1);
+          if (!blocked) return { x, y, angle: ang };
+        }
+        return null;
+      }
+
+      function spawnCenterOrb(type = 'gold') {
+        if (game.orbs.some(o => o.type === type)) return;
+        let x = game.width * 0.5 + (type === 'pierce' ? 36 : 0);
+        let y = game.height * 0.5;
+        const blocked = game.ships.some(s => Math.hypot(s.x - x, s.y - y) < game.shipR * 2.5);
+        if (blocked) {
+          for (let tries = 0; tries < 12; tries++) {
+            const ang = (Math.PI * 2 * tries) / 12;
+            const cx = game.width * 0.5 + Math.cos(ang) * (game.shipR * 3);
+            const cy = game.height * 0.5 + Math.sin(ang) * (game.shipR * 3);
+            if (!game.ships.some(s => Math.hypot(s.x - cx, s.y - cy) < game.shipR * 2.5)) {
+              x = cx;
+              y = cy;
+              break;
+            }
+          }
+        }
+        game.orbs.push({ x, y, r: type === 'pierce' ? 10 : 9, type, pulse: Math.random() * Math.PI * 2 });
+      }
+
+      function spawnFloatingAsteroid() {
+        if (game.asteroids.length >= 2) return;
+        const w = game.width;
+        const h = game.height;
+        const r = 18 + Math.random() * 10;
+        const fromLeft = Math.random() < 0.5;
+        const x = fromLeft ? -r : w + r;
+        const y = h * (0.28 + Math.random() * 0.44);
+        const speed = 22 + Math.random() * 18;
+        const vx = (fromLeft ? 1 : -1) * speed;
+        const vy = (Math.random() - 0.5) * 14;
+        const verts = Array.from({ length: 7 }, (_, i) => {
+          const ang = (Math.PI * 2 * i) / 7;
+          const rad = r * (0.78 + Math.random() * 0.34);
+          return { x: Math.cos(ang) * rad, y: Math.sin(ang) * rad };
+        });
+        game.asteroids.push({ x, y, vx, vy, r, rot: Math.random() * Math.PI * 2, rotSpeed: (Math.random() - 0.5) * 0.6, verts });
+      }
+
+      function announceCenter(teamName, color, phaseText) {
+        const wrap = document.getElementById('center-announce');
+        const card = document.getElementById('announce-card');
+        const tEl = document.getElementById('announce-team');
+        const pEl = document.getElementById('announce-phase');
+
+        tEl.textContent = teamName;
+        tEl.style.color = color;
+        pEl.textContent = phaseText;
+        card.style.borderColor = color;
+
+        wrap.style.opacity = '1';
+        clearTimeout(game.announceTimer);
+        game.announceTimer = setTimeout(() => {
+          wrap.style.opacity = '0';
+        }, 1250);
+      }
+
+      function startNewMatch() {
+        const w = game.width;
+        const h = game.height;
+        game.players = [];
+        game.ships = [];
+        game.disks = [];
+        game.orbs = [];
+        game.asteroids = [];
+        game.shockwaves = [];
+        game.particles = [];
+        game.aim = null;
+        game.holdSettings = null;
+        game.armedShipId = null;
+        game.turnIdx = 0;
+        game.turnCount = 0;
+        game.phase1ActionsLeft = 1;
+        game.awaitingLastStand = false;
+        game.phase = 'aim';
+        game.matchStarted = true;
+        game.stats = { turns: 0, shots: 0, shipsDestroyed: 0, shieldsBroken: 0, orbsCollected: 0, ramHits: 0 };
+
+        const activeEdges = setupState.playerCount === 2
+          ? [0, 1]
+          : setupState.playerCount === 3
+            ? [0, 1, 2]
+            : [0, 1, 2, 3];
+
+        activeEdges.forEach((teamIdx) => {
+          const t = TEAMS[teamIdx];
+          const geo = computeBaseGeometry(t.edge, w, h);
+          const botLevel = setupState.botLevels[teamIdx];
+          const player = {
+            ...t,
+            hp: BASE_MAX_HP,
+            shieldUp: true,
+            alive: true,
+            botLevel,
+            isBot: Boolean(botLevel),
+            shockwaveUsed: false,
+            lastStandUsed: false,
+            pendingLastStand: false,
+            ...geo
+          };
+          game.players.push(player);
+
+          const midAng = (geo.startAngle + geo.endAngle) * 0.5;
+          game.ships.push({
+            id: `${t.id}-init`,
+            owner: player.id,
+            x: geo.bx + Math.cos(midAng) * geo.shieldR,
+            y: geo.by + Math.sin(midAng) * geo.shieldR,
+            vx: 0,
+            vy: 0,
+            r: game.shipR,
+            angle: midAng,
+            shields: 0,
+            maxShields: 1,
+            rangeBonus: 0,
+            pierce: false,
+            acted: false
+          });
+        });
+
+        document.getElementById('setup-modal').classList.add('hidden');
+        document.getElementById('win-modal').classList.add('hidden');
+        document.getElementById('btn-resume-match').classList.remove('hidden');
+        beginBuildPhase();
+      }
+
+      function resizeCanvas() {
+        const rect = arenaWrap.getBoundingClientRect();
+        if (rect.width < 20 || rect.height < 20) return;
+        const prevW = game.width > 0 ? game.width : rect.width;
+        const prevH = game.height > 0 ? game.height : rect.height;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        game.width = rect.width;
+        game.height = rect.height;
+        game.shipR = Math.max(14, Math.min(23, Math.min(rect.width, rect.height) * 0.03));
+        game.diskR = Math.max(6, Math.round(game.shipR * 0.44));
+
+        canvas.width = Math.floor(rect.width * dpr);
+        canvas.height = Math.floor(rect.height * dpr);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        game.players.forEach(p => {
+          const geo = computeBaseGeometry(p.edge, game.width, game.height);
+          Object.assign(p, geo);
+        });
+        game.ships.forEach(s => {
+          if (Number.isFinite(s.x) && Number.isFinite(s.y) && prevW > 0 && prevH > 0) {
+            s.x = Math.max(game.shipR, Math.min(game.width - game.shipR, (s.x / prevW) * game.width));
+            s.y = Math.max(game.shipR, Math.min(game.height - game.shipR, (s.y / prevH) * game.height));
+          } else {
+            s.x = game.width * 0.5;
+            s.y = game.height * 0.5;
+          }
+          s.r = game.shipR;
+        });
+      }
+
+      function currentPlayer() {
+        return game.players[game.turnIdx] || null;
+      }
+
+      function applyLastStandChoice(player, choice) {
+        player.pendingLastStand = false;
+        const fleet = game.ships.filter(s => s.owner === player.id);
+        if (choice === 'shield') {
+          fleet.forEach(s => {
+            if (s.shields < s.maxShields) s.shields++;
+            spawnParticles(s.x, s.y, '#38BDF8', 10);
+          });
+          Sound.fortify();
+          announceCenter(`${player.name} Overdrive!`, player.color, '🛡️ Free Shield for All Ships');
+        } else {
+          fleet.forEach(s => {
+            s.rangeBonus = (s.rangeBonus || 0) + 1;
+            spawnParticles(s.x, s.y, '#FACC15', 10);
+          });
+          Sound.upgrade();
+          announceCenter(`${player.name} Overdrive!`, player.color, '📏 +1 Range for All Ships');
+        }
+      }
+
+      function beginBuildPhase() {
+        const p = currentPlayer();
+        if (!p) return;
+        game.phase = 'aim';
+        game.armedShipId = null;
+        game.lastTapShipId = null;
+        game.stats.turns++;
+
+        game.ships.forEach(s => {
+          if (s.owner === p.id) s.acted = false;
+        });
+
+        // Orbs & floating asteroids
+        if (game.turnCount >= 3 && game.turnCount % 3 === 0 && !game.orbs.some(o => o.type === 'gold')) {
+          spawnCenterOrb('gold');
+        }
+        if (game.turnCount >= 8 && game.turnCount % 8 === 0 && !game.orbs.some(o => o.type === 'pierce')) {
+          spawnCenterOrb('pierce');
+        }
+        if (game.turnCount >= 2 && game.turnCount % 2 === 0) {
+          spawnFloatingAsteroid();
+        }
+
+        // Last-Stand Overdrive check when at 1 HP
+        if (p.pendingLastStand && p.alive) {
+          const fleet = game.ships.filter(s => s.owner === p.id);
+          if (fleet.length > 0) {
+            if (p.isBot) {
+              const needsShield = fleet.filter(s => s.shields < s.maxShields).length >= Math.ceil(fleet.length / 2);
+              applyLastStandChoice(p, needsShield ? 'shield' : 'range');
+            } else {
+              game.awaitingLastStand = true;
+              document.getElementById('last-stand-title').textContent = `${p.name} Last Stand!`;
+              document.getElementById('last-stand-title').style.color = p.color;
+              document.getElementById('last-stand-modal').classList.remove('hidden');
+              return;
+            }
+          } else {
+            p.pendingLastStand = false;
+          }
+        }
+
+        const myShips = game.ships.filter(s => s.owner === p.id);
+        game.phase1ActionsLeft = (p.hp === 1 && myShips.length === 0) ? 2 : 1;
+
+        const canSpawn = myShips.length < MAX_SHIPS_PER_TEAM && getOpenSpawnSlot(p) !== null;
+        const canFortify = myShips.some(s => s.shields < s.maxShields);
+
+        if (!canSpawn && !canFortify) {
+          beginCommandPhase();
+          return;
+        }
+
+        game.turnPhase = 'build';
+        const sub = game.phase1ActionsLeft === 2 ? '1. Build or Shield (2 Actions!)' : '1. Build or Shield';
+        announceCenter(`${p.name} Team`, p.color, sub);
+        if (p.isBot) maybeRunBotTurn();
+      }
+
+      function beginCommandPhase() {
+        const p = currentPlayer();
+        if (!p) return;
+        const readyShips = game.ships.filter(s => s.owner === p.id && !s.acted);
+        if (readyShips.length === 0) {
+          advancePlayer();
+          return;
+        }
+        game.turnPhase = 'command';
+        game.phase = 'aim';
+        game.armedShipId = null;
+        announceCenter(`${p.name} Team`, p.color, '2. Move & Shoot');
+        if (p.isBot) maybeRunBotTurn();
+      }
+
+      function advancePlayer() {
+        const alivePlayers = game.players.filter(p => p.alive);
+        if (alivePlayers.length <= 1) {
+          game.phase = 'gameover';
+          const winner = alivePlayers[0];
+          Sound.win();
+          document.getElementById('win-title').textContent = winner ? `${winner.name} Wins!` : 'Draw!';
+          document.getElementById('win-title').style.color = winner ? winner.color : '#FFF';
+          const statsEl = document.getElementById('win-stats');
+          const statItems = [
+            { label: 'Turns', val: game.stats.turns },
+            { label: 'Shots Fired', val: game.stats.shots },
+            { label: 'Ships Sunk', val: game.stats.shipsDestroyed },
+            { label: 'Shields Broken', val: game.stats.shieldsBroken },
+            { label: 'Orbs Grabbed', val: game.stats.orbsCollected },
+            { label: 'Ram Hits', val: game.stats.ramHits }
+          ];
+          statsEl.innerHTML = statItems.map(st => `
+            <div class="rounded-xl bg-slate-800/80 border border-slate-700/80 px-2.5 py-2 text-center">
+              <div class="text-lg font-bold text-white">${st.val}</div>
+              <div class="text-[10px] uppercase tracking-wider text-slate-400">${st.label}</div>
+            </div>
+          `).join('');
+          document.getElementById('win-modal').classList.remove('hidden');
+          return;
+        }
+
+        let safety = 0;
+        do {
+          game.turnIdx = (game.turnIdx + 1) % game.players.length;
+          safety++;
+        } while (!game.players[game.turnIdx].alive && safety < 10);
+
+        game.turnCount++;
+        beginBuildPhase();
+      }
+
+      function afterActionStep() {
+        const alivePlayers = game.players.filter(p => p.alive);
+        if (alivePlayers.length <= 1) {
+          advancePlayer();
+          return;
+        }
+        const p = currentPlayer();
+        const readyLeft = game.ships.some(s => s.owner === p.id && !s.acted);
+        if (readyLeft) {
+          game.phase = 'aim';
+          if (p.isBot) maybeRunBotTurn();
+        } else {
+          advancePlayer();
+        }
+      }
+
+      // =========================================================
+      // 4. BOT AI
+      // =========================================================
+      function maybeRunBotTurn() {
+        const p = currentPlayer();
+        if (!p || !p.alive || !p.isBot || game.phase !== 'aim' || game.awaitingLastStand) return;
+        const level = p.botLevel || 'normal';
+
+        setTimeout(() => {
+          if (game.phase !== 'aim' || currentPlayer() !== p || game.awaitingLastStand) return;
+          const myShips = game.ships.filter(s => s.owner === p.id);
+
+          // Phase 1 (Build / Shield)
+          if (game.turnPhase === 'build') {
+            const slot = myShips.length < MAX_SHIPS_PER_TEAM ? getOpenSpawnSlot(p) : null;
+            const unshielded = myShips
+              .filter(s => s.shields < s.maxShields)
+              .sort((a, b) => Math.hypot(b.x - p.bx, b.y - p.by) - Math.hypot(a.x - p.bx, a.y - p.by))[0];
+
+            if (level === 'easy') {
+              if (slot && (myShips.length < 2 || Math.random() < 0.65)) {
+                spawnShipAt(p, slot);
+              } else if (unshielded) {
+                fortifyShip(unshielded);
+              } else if (slot) {
+                spawnShipAt(p, slot);
+              } else {
+                beginCommandPhase();
+              }
+              return;
+            }
+
+            if (slot && (myShips.length < 2 || (!unshielded && myShips.length < MAX_SHIPS_PER_TEAM))) {
+              spawnShipAt(p, slot);
+            } else if (unshielded) {
+              fortifyShip(unshielded);
+            } else if (slot) {
+              spawnShipAt(p, slot);
+            } else {
+              beginCommandPhase();
+            }
+            return;
+          }
+
+          // Phase 2 (Easy / Normal / Hard Bot Strategy)
+          const ready = myShips.find(s => !s.acted);
+          if (!ready) {
+            advancePlayer();
+            return;
+          }
+
+          const enemies = game.players.filter(e => e.alive && e.id !== p.id);
+          if (enemies.length === 0) {
+            advancePlayer();
+            return;
+          }
+
+          const reach = maxBoxesForShip(ready) * GRID_SIZE;
+          const enemyShips = game.ships.filter(s => s.owner !== p.id);
+
+          const targetBase = [...enemies].sort((a, b) => {
+            if (a.hp !== b.hp) return a.hp - b.hp;
+            return Math.hypot(a.bx - ready.x, a.by - ready.y) - Math.hypot(b.bx - ready.x, b.by - ready.y);
+          })[0];
+
+          // Easy Bot: casual aim & movement
+          if (level === 'easy') {
+            const aimTarget = enemyShips.length > 0 && Math.random() < 0.45
+              ? enemyShips[Math.floor(Math.random() * enemyShips.length)]
+              : targetBase;
+            const tx = aimTarget.bx !== undefined ? aimTarget.bx : aimTarget.x;
+            const ty = aimTarget.by !== undefined ? aimTarget.by : aimTarget.y;
+            const dist = Math.hypot(tx - ready.x, ty - ready.y);
+            const ang = Math.atan2(ty - ready.y, tx - ready.x) + (Math.random() - 0.5) * 0.28;
+            if (dist <= reach * 1.1 && Math.random() < 0.75) {
+              fireDisk(ready, ang, 0.85);
+            } else {
+              launchShip(ready, ang, 0.78);
+            }
+            return;
+          }
+
+          // 1. Shoot enemy base if in range
+          const baseInRange = enemies
+            .map(e => ({ base: e, edgeDist: Math.hypot(e.bx - ready.x, e.by - ready.y) - e.baseR }))
+            .filter(item => item.edgeDist <= reach * 1.05)
+            .sort((a, b) => a.edgeDist - b.edgeDist)[0];
+
+          if (baseInRange) {
+            const b = baseInRange.base;
+            const jitter = level === 'hard' ? 0.02 : 0.06;
+            const ang = Math.atan2(b.by - ready.y, b.bx - ready.x) + (Math.random() - 0.5) * jitter;
+            fireDisk(ready, ang, 1.0);
+            return;
+          }
+
+          // 2. Shoot enemy ship if close enough on the way
+          const shipInRange = enemyShips
+            .map(s => ({ ship: s, dist: Math.hypot(s.x - ready.x, s.y - ready.y) }))
+            .filter(item => item.dist <= reach * 1.05 + item.ship.r)
+            .sort((a, b) => {
+              if (level === 'hard' && a.ship.shields !== b.ship.shields) return a.ship.shields - b.ship.shields;
+              return a.dist - b.dist;
+            })[0];
+
+          if (shipInRange) {
+            const targetShip = shipInRange.ship;
+            const jitter = level === 'hard' ? 0.03 : 0.08;
+            const ang = Math.atan2(targetShip.y - ready.y, targetShip.x - ready.x) + (Math.random() - 0.5) * jitter;
+            const pwr = Math.min(1.0, Math.max(0.5, shipInRange.dist / reach));
+            fireDisk(ready, ang, pwr);
+            return;
+          }
+
+          // 3. Grab Orbs (Hard prioritizes pierce & gold orbs; Normal grabs nearby gold orbs)
+          if (game.orbs.length > 0) {
+            const orbCandidates = game.orbs
+              .filter(o => o.type === 'pierce' ? !ready.pierce : ready.maxShields < 2)
+              .map(o => ({ orb: o, dist: Math.hypot(o.x - ready.x, o.y - ready.y) }))
+              .filter(item => item.dist <= reach * (level === 'hard' ? 1.35 : 1.08))
+              .sort((a, b) => a.dist - b.dist);
+
+            if (orbCandidates.length > 0) {
+              const chosen = orbCandidates[0];
+              const ang = Math.atan2(chosen.orb.y - ready.y, chosen.orb.x - ready.x);
+              const pwr = Math.min(1.0, Math.max(0.45, chosen.dist / reach));
+              launchShip(ready, ang, pwr);
+              return;
+            }
+          }
+
+          // 4. Advance toward target enemy base
+          const moveJitter = level === 'hard' ? 0.04 : 0.1;
+          const moveAng = Math.atan2(targetBase.by - ready.y, targetBase.bx - ready.x) + (Math.random() - 0.5) * moveJitter;
+          launchShip(ready, moveAng, 0.96);
+        }, 520);
+      }
+
+      // =========================================================
+      // 5. ACTIONS
+      // =========================================================
+      function finishPhase1Action(player) {
+        game.phase1ActionsLeft = Math.max(0, (game.phase1ActionsLeft || 1) - 1);
+        const myShips = game.ships.filter(s => s.owner === player.id);
+        const canSpawn = myShips.length < MAX_SHIPS_PER_TEAM && getOpenSpawnSlot(player) !== null;
+        const canFortify = myShips.some(s => s.shields < s.maxShields);
+        if (game.phase1ActionsLeft > 0 && (canSpawn || canFortify)) {
+          announceCenter(`${player.name} Team`, player.color, '1. Build or Shield (1 Action Left)');
+          if (player.isBot) maybeRunBotTurn();
+        } else {
+          beginCommandPhase();
+        }
+      }
+
+      function spawnShipAt(player, slot) {
+        game.ships.push({
+          id: `${player.id}-${Date.now()}-${Math.random()}`,
+          owner: player.id,
+          x: slot.x,
+          y: slot.y,
+          vx: 0,
+          vy: 0,
+          r: game.shipR,
+          angle: slot.angle,
+          shields: 0,
+          maxShields: 1,
+          rangeBonus: 0,
+          pierce: false,
+          acted: false
+        });
+        Sound.spawn();
+        spawnParticles(slot.x, slot.y, player.color, 12);
+        finishPhase1Action(player);
+      }
+
+      function fortifyShip(ship) {
+        if (ship.shields >= ship.maxShields) return;
+        ship.shields = Math.min(ship.maxShields, ship.shields + 1);
+        Sound.fortify();
+        spawnParticles(ship.x, ship.y, ship.shields >= 2 ? '#FACC15' : '#38BDF8', 14);
+        const owner = game.players.find(p => p.id === ship.owner);
+        if (owner) finishPhase1Action(owner);
+      }
+
+      function maxBoxesForShip(ship) {
+        return 2 + (Number(ship.shields) || 0) + (Number(ship.rangeBonus) || 0);
+      }
+
+      function launchShip(ship, angle, powerNorm) {
+        const maxDist = maxBoxesForShip(ship) * GRID_SIZE;
+        const speed = maxDist * 5.0 * Math.max(0.2, powerNorm);
+        ship.vx = Math.cos(angle) * speed;
+        ship.vy = Math.sin(angle) * speed;
+        ship.angle = angle;
+        ship.acted = true;
+        game.armedShipId = null;
+        Sound.launch();
+        game.phase = 'sim';
+        game.simTimer = 0;
+      }
+
+      function fireDisk(ship, angle, powerNorm) {
+        const maxDist = maxBoxesForShip(ship) * GRID_SIZE;
+        const speed = maxDist * 6.0 * Math.max(0.25, powerNorm);
+        const startDist = ship.r + game.diskR + 4;
+        const isPierce = Boolean(ship.pierce);
+        ship.pierce = false;
+        game.stats.shots++;
+        game.disks.push({
+          owner: ship.owner,
+          x: ship.x + Math.cos(angle) * startDist,
+          y: ship.y + Math.sin(angle) * startDist,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          r: game.diskR,
+          pierce: isPierce,
+          bounces: 0
+        });
+        ship.angle = angle;
+        ship.acted = true;
+        game.armedShipId = null;
+        Sound.shoot();
+        game.phase = 'sim';
+        game.simTimer = 0;
+      }
+
+      function spawnParticles(x, y, color, count = 12) {
+        for (let i = 0; i < count; i++) {
+          const ang = (Math.PI * 2 * i) / count + Math.random() * 0.5;
+          const spd = 60 + Math.random() * 170;
+          game.particles.push({
+            x, y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            color,
+            r: 2.5 + Math.random() * 3,
+            life: 1.0
+          });
+        }
+      }
+
+      // =========================================================
+      // 6. PHYSICS SIMULATION
+      // =========================================================
+      function updatePhysics(dt) {
+        const w = game.width;
+        const h = game.height;
+
+        // Check 5-second hold on empty space for settings
+        if (game.holdSettings) {
+          const elapsed = performance.now() - game.holdSettings.startTime;
+          if (elapsed >= HOLD_SETTINGS_MS) {
+            game.holdSettings = null;
+            game.aim = null;
+            document.getElementById('setup-modal').classList.remove('hidden');
+          }
+        }
+
+        for (let i = game.particles.length - 1; i >= 0; i--) {
+          const pt = game.particles[i];
+          pt.x += pt.vx * dt;
+          pt.y += pt.vy * dt;
+          pt.vx *= Math.pow(0.2, dt);
+          pt.vy *= Math.pow(0.2, dt);
+          pt.life -= dt * 1.8;
+          if (pt.life <= 0) game.particles.splice(i, 1);
+        }
+
+        for (let i = game.shockwaves.length - 1; i >= 0; i--) {
+          const sw = game.shockwaves[i];
+          sw.r += sw.speed * dt;
+          sw.life -= dt * 1.4;
+          if (sw.life <= 0) game.shockwaves.splice(i, 1);
+        }
+
+        for (let i = game.asteroids.length - 1; i >= 0; i--) {
+          const ast = game.asteroids[i];
+          ast.x += ast.vx * dt;
+          ast.y += ast.vy * dt;
+          ast.rot += ast.rotSpeed * dt;
+          if (ast.x < -ast.r * 3 || ast.x > w + ast.r * 3 || ast.y < -ast.r * 3 || ast.y > h + ast.r * 3) {
+            game.asteroids.splice(i, 1);
+          }
+        }
+
+        if (game.phase !== 'sim') return;
+        game.simTimer += dt;
+
+        const friction = Math.exp(-5.0 * dt);
+        game.ships.forEach(s => {
+          if (!Number.isFinite(s.vx)) s.vx = 0;
+          if (!Number.isFinite(s.vy)) s.vy = 0;
+          s.x += s.vx * dt;
+          s.y += s.vy * dt;
+          s.vx *= friction;
+          s.vy *= friction;
+          if (Math.hypot(s.vx, s.vy) < 8) { s.vx = 0; s.vy = 0; }
+
+          if (s.x - s.r < 0) { s.x = s.r; if (Math.abs(s.vx) > 20) Sound.bounce(); s.vx = Math.abs(s.vx) * 0.95; }
+          if (s.x + s.r > w) { s.x = w - s.r; if (Math.abs(s.vx) > 20) Sound.bounce(); s.vx = -Math.abs(s.vx) * 0.95; }
+          if (s.y - s.r < 0) { s.y = s.r; if (Math.abs(s.vy) > 20) Sound.bounce(); s.vy = Math.abs(s.vy) * 0.95; }
+          if (s.y + s.r > h) { s.y = h - s.r; if (Math.abs(s.vy) > 20) Sound.bounce(); s.vy = -Math.abs(s.vy) * 0.95; }
+
+          // Collect Orbs (Gold = +1 shield & max 2; Black Pierce = next shot ignores shields!)
+          for (let oi = game.orbs.length - 1; oi >= 0; oi--) {
+            const orb = game.orbs[oi];
+            if (Math.hypot(s.x - orb.x, s.y - orb.y) <= s.r + orb.r) {
+              game.stats.orbsCollected++;
+              if (orb.type === 'pierce') {
+                s.pierce = true;
+                spawnParticles(orb.x, orb.y, '#A855F7', 20);
+                Sound.charge();
+              } else {
+                s.maxShields = 2;
+                s.shields = Math.min(2, s.shields + 1);
+                spawnParticles(orb.x, orb.y, '#FACC15', 18);
+                Sound.upgrade();
+              }
+              game.orbs.splice(oi, 1);
+            }
+          }
+
+          // Bounce off floating asteroids
+          game.asteroids.forEach(ast => {
+            const dx = s.x - ast.x;
+            const dy = s.y - ast.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = ast.r + s.r;
+            if (dist > 0 && dist < minDist) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              s.x = ast.x + nx * minDist;
+              s.y = ast.y + ny * minDist;
+              const dot = s.vx * nx + s.vy * ny;
+              if (dot < 0) {
+                s.vx -= 1.9 * dot * nx;
+                s.vy -= 1.9 * dot * ny;
+                Sound.bounce();
+              }
+            }
+          });
+        });
+
+        for (let i = 0; i < game.ships.length; i++) {
+          for (let j = i + 1; j < game.ships.length; j++) {
+            const a = game.ships[i];
+            const b = game.ships[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = a.r + b.r;
+            if (dist > 0 && dist < minDist) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const overlap = (minDist - dist) * 0.5;
+              a.x -= nx * overlap; a.y -= ny * overlap;
+              b.x += nx * overlap; b.y += ny * overlap;
+
+              const dvx = a.vx - b.vx;
+              const dvy = a.vy - b.vy;
+              const dot = dvx * nx + dvy * ny;
+              if (dot > 0) {
+                const isRam = a.owner !== b.owner && dot > 140;
+                const mult = isRam ? 1.45 : 0.9;
+                a.vx -= dot * nx * mult;
+                a.vy -= dot * ny * mult;
+                b.vx += dot * nx * mult;
+                b.vy += dot * ny * mult;
+                if (isRam) {
+                  game.stats.ramHits++;
+                  spawnParticles((a.x + b.x) * 0.5, (a.y + b.y) * 0.5, '#F8FAFC', 10);
+                }
+                Sound.bounce();
+              }
+            }
+          }
+        }
+
+        game.ships.forEach(s => {
+          game.players.forEach(p => {
+            if (!p.alive) return;
+            const dx = s.x - p.bx;
+            const dy = s.y - p.by;
+            const dist = Math.hypot(dx, dy);
+            const minDist = p.baseR + s.r;
+            if (dist > 0 && dist < minDist) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              s.x = p.bx + nx * minDist;
+              s.y = p.by + ny * minDist;
+              const dot = s.vx * nx + s.vy * ny;
+              if (dot < 0) {
+                s.vx -= 1.8 * dot * nx;
+                s.vy -= 1.8 * dot * ny;
+                Sound.bounce();
+              }
+            }
+          });
+        });
+
+        const diskFriction = Math.exp(-6.0 * dt);
+        for (let i = game.disks.length - 1; i >= 0; i--) {
+          const d = game.disks[i];
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+          d.vx *= diskFriction;
+          d.vy *= diskFriction;
+
+          let bounced = false;
+          if (d.x - d.r < 0) { d.x = d.r; d.vx = Math.abs(d.vx); bounced = true; }
+          if (d.x + d.r > w) { d.x = w - d.r; d.vx = -Math.abs(d.vx); bounced = true; }
+          if (d.y - d.r < 0) { d.y = d.r; d.vy = Math.abs(d.vy); bounced = true; }
+          if (d.y + d.r > h) { d.y = h - d.r; d.vy = -Math.abs(d.vy); bounced = true; }
+          if (bounced) {
+            d.bounces++;
+            Sound.bounce();
+            if (d.bounces > 3) { game.disks.splice(i, 1); continue; }
+          }
+
+          if (Math.hypot(d.vx, d.vy) < 12) {
+            game.disks.splice(i, 1);
+            continue;
+          }
+
+          // Bounce disks off floating asteroids
+          let astBounced = false;
+          for (const ast of game.asteroids) {
+            const dx = d.x - ast.x;
+            const dy = d.y - ast.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = ast.r + d.r;
+            if (dist > 0 && dist < minDist) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              d.x = ast.x + nx * minDist;
+              d.y = ast.y + ny * minDist;
+              const dot = d.vx * nx + d.vy * ny;
+              if (dot < 0) {
+                d.vx -= 2 * dot * nx;
+                d.vy -= 2 * dot * ny;
+                d.bounces++;
+                astBounced = true;
+                Sound.bounce();
+              }
+            }
+          }
+          if (astBounced && d.bounces > 3) { game.disks.splice(i, 1); continue; }
+
+          const hitShipIdx = game.ships.findIndex(s => s.owner !== d.owner && Math.hypot(s.x - d.x, s.y - d.y) <= (s.shields > 0 && !d.pierce ? s.r + 5 * s.shields : s.r) + d.r);
+          if (hitShipIdx !== -1) {
+            const victim = game.ships[hitShipIdx];
+            if (victim.shields > 0 && !d.pierce) {
+              const hadTwo = victim.shields >= 2;
+              victim.shields--;
+              game.stats.shieldsBroken++;
+              spawnParticles(victim.x, victim.y, hadTwo ? '#FACC15' : '#38BDF8', 16);
+              Sound.shieldBreak();
+              game.disks.splice(i, 1);
+              continue;
+            }
+            const victimTeam = game.players.find(p => p.id === victim.owner);
+            game.stats.shipsDestroyed++;
+            spawnParticles(victim.x, victim.y, victimTeam ? victimTeam.color : '#FFF', 18);
+            game.ships.splice(hitShipIdx, 1);
+            game.disks.splice(i, 1);
+            Sound.destroy();
+            continue;
+          }
+
+          let hitBase = false;
+          for (const p of game.players) {
+            if (!p.alive || p.id === d.owner) continue;
+            const distToCenter = Math.hypot(d.x - p.bx, d.y - p.by);
+            if (p.shieldUp && !d.pierce && distToCenter <= p.shieldR + d.r) {
+              p.shieldUp = false;
+              game.stats.shieldsBroken++;
+              spawnParticles(d.x, d.y, '#FFFFFF', 14);
+              spawnParticles(d.x, d.y, p.color, 12);
+              Sound.shieldBreak();
+              game.disks.splice(i, 1);
+              hitBase = true;
+              break;
+            }
+            if (distToCenter <= p.baseR + d.r) {
+              p.hp = Math.max(0, p.hp - 1);
+              if (p.hp > 0) {
+                p.shieldUp = true; // Base shield recharges every time the main base takes damage!
+              }
+              spawnParticles(d.x, d.y, p.color, 22);
+              Sound.baseHit();
+
+              // Half-HP Base Shockwave: pushes all enemies back 3/4 of the field away!
+              if (p.hp > 0 && p.hp <= Math.ceil(BASE_MAX_HP / 2) && !p.shockwaveUsed) {
+                p.shockwaveUsed = true;
+                const pushRadius = Math.max(w, h) * 0.75;
+                game.shockwaves.push({ x: p.bx, y: p.by, r: p.baseR, speed: pushRadius * 1.6, color: p.color, life: 1.0 });
+                game.ships.forEach(s => {
+                  if (s.owner !== p.id) {
+                    const sdx = s.x - p.bx;
+                    const sdy = s.y - p.by;
+                    const sdist = Math.hypot(sdx, sdy) || 1;
+                    if (sdist < pushRadius) {
+                      const nx = sdx / sdist;
+                      const ny = sdy / sdist;
+                      s.x = Math.max(s.r, Math.min(w - s.r, p.bx + nx * pushRadius));
+                      s.y = Math.max(s.r, Math.min(h - s.r, p.by + ny * pushRadius));
+                      s.vx = nx * 240;
+                      s.vy = ny * 240;
+                      spawnParticles(s.x, s.y, p.color, 8);
+                    }
+                  }
+                });
+                announceCenter(`${p.name} Shockwave!`, p.color, 'Enemies pushed 3/4 across field!');
+              }
+
+              // 1-HP Last-Stand Overdrive trigger
+              if (p.hp === 1 && !p.lastStandUsed) {
+                p.lastStandUsed = true;
+                p.pendingLastStand = true;
+              }
+
+              if (p.hp <= 0) {
+                p.alive = false;
+                for (let si = game.ships.length - 1; si >= 0; si--) {
+                  if (game.ships[si].owner === p.id) {
+                    game.stats.shipsDestroyed++;
+                    spawnParticles(game.ships[si].x, game.ships[si].y, p.color, 12);
+                    game.ships.splice(si, 1);
+                  }
+                }
+              }
+              game.disks.splice(i, 1);
+              hitBase = true;
+              break;
+            }
+          }
+          if (hitBase) continue;
+        }
+
+        const anyMoving = game.disks.length > 0 || game.ships.some(s => Math.hypot(s.vx, s.vy) > 0);
+        if (!anyMoving || game.simTimer > 4.5) {
+          game.ships.forEach(s => { s.vx = 0; s.vy = 0; });
+          game.disks = [];
+          afterActionStep();
+        }
+      }
+
+      // =========================================================
+      // 7. RENDERING
+      // =========================================================
+      function render(timestamp) {
+        const dt = Math.min(0.05, (timestamp - game.lastTime) / 1000 || 0.016);
+        game.lastTime = timestamp;
+
+        updatePhysics(dt);
+
+        const w = game.width;
+        const h = game.height;
+
+        ctx.fillStyle = '#070B19';
+        ctx.fillRect(0, 0, w, h);
+
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+        ctx.lineWidth = 1;
+        for (let gx = 0; gx < w; gx += GRID_SIZE) {
+          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
+        }
+        for (let gy = 0; gy < h; gy += GRID_SIZE) {
+          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
+        }
+
+        game.stars.forEach(st => {
+          ctx.fillStyle = `rgba(255,255,255,${st.a})`;
+          ctx.beginPath();
+          ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Gold Light Orbs
+        game.orbs.forEach(orb => {
+          const glow = 1 + Math.sin(timestamp * 0.006 + orb.pulse) * 0.2;
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(orb.x, orb.y, orb.r * 1.9 * glow, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+          ctx.fill();
+
+          if (orb.type === 'pierce') {
+            ctx.beginPath();
+            ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+            ctx.fillStyle = '#09090B';
+            ctx.shadowColor = '#A855F7';
+            ctx.shadowBlur = 18;
+            ctx.fill();
+            ctx.lineWidth = 2.5;
+            ctx.strokeStyle = '#C084FC';
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(orb.x, orb.y, orb.r * 0.36, 0, Math.PI * 2);
+            ctx.fillStyle = '#F3E8FF';
+            ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+            ctx.fillStyle = '#FACC15';
+            ctx.shadowColor = '#FDE047';
+            ctx.shadowBlur = 16;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(orb.x - 2, orb.y - 2, orb.r * 0.42, 0, Math.PI * 2);
+            ctx.fillStyle = '#FEF9C3';
+            ctx.fill();
+          }
+          ctx.restore();
+        });
+
+        // Floating Asteroids
+        game.asteroids.forEach(ast => {
+          ctx.save();
+          ctx.translate(ast.x, ast.y);
+          ctx.rotate(ast.rot);
+          ctx.beginPath();
+          ast.verts.forEach((v, idx) => idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+          ctx.closePath();
+          ctx.fillStyle = '#334155';
+          ctx.strokeStyle = '#94A3B8';
+          ctx.lineWidth = 2;
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Base Shockwave Rings
+        game.shockwaves.forEach(sw => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, sw.life);
+          ctx.beginPath();
+          ctx.arc(sw.x, sw.y, sw.r, 0, Math.PI * 2);
+          ctx.strokeStyle = sw.color;
+          ctx.lineWidth = 5;
+          ctx.shadowColor = sw.color;
+          ctx.shadowBlur = 20;
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        const cur = currentPlayer();
+        game.players.forEach(p => {
+          if (!p.alive) return;
+          const isTurn = cur && cur.id === p.id && game.phase !== 'gameover';
+          const isPhase1 = isTurn && game.turnPhase === 'build';
+          const isPhase2 = isTurn && game.turnPhase === 'command';
+          const pulse = 0.5 + 0.5 * Math.sin(timestamp * 0.008);
+
+          // Base Shield Line (solid when up, dashed when broken)
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
+          ctx.strokeStyle = p.color;
+          if (p.shieldUp) {
+            ctx.globalAlpha = isTurn ? 0.95 : 0.65;
+            ctx.lineWidth = isTurn ? 4.2 : 3;
+            ctx.shadowColor = p.glow;
+            ctx.shadowBlur = isPhase2 ? 14 : 6;
+            ctx.setLineDash([]);
+          } else {
+            ctx.globalAlpha = isTurn ? 0.55 : 0.28;
+            ctx.lineWidth = 2.5;
+            ctx.setLineDash([8, 6]);
+          }
+          ctx.stroke();
+          ctx.restore();
+
+          // Semicircle Base
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(p.bx, p.by, p.baseR, p.startAngle, p.endAngle);
+          ctx.closePath();
+          ctx.fillStyle = p.color;
+          ctx.shadowBlur = 0;
+          ctx.fill();
+
+          // Outline around base: Phase 1 = very bright Gold, Phase 2 = very bright Electric Cyan, Idle = subtle White
+          if (isPhase1 || isPhase2) {
+            const ringColor = isPhase1 ? '#FACC15' : '#38BDF8';
+            const glowColor = isPhase1 ? '#FDE047' : '#7DD3FC';
+            const coreColor = isPhase1 ? '#FEF9C3' : '#E0F2FE';
+
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.baseR, p.startAngle, p.endAngle);
+            ctx.closePath();
+            ctx.strokeStyle = ringColor;
+            ctx.shadowColor = glowColor;
+            ctx.shadowBlur = 34 + pulse * 10;
+            ctx.lineWidth = 6;
+            ctx.stroke();
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.baseR, p.startAngle, p.endAngle);
+            ctx.closePath();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = coreColor;
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.baseR, p.startAngle, p.endAngle);
+            ctx.closePath();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+          }
+          ctx.restore();
+
+          const midAng = (p.startAngle + p.endAngle) * 0.5;
+          const lx = p.bx + Math.cos(midAng) * (p.baseR * 0.48);
+          const ly = p.by + Math.sin(midAng) * (p.baseR * 0.48);
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          if (isPhase1 || isPhase2) {
+            ctx.font = 'bold 20px Fredoka, sans-serif';
+            ctx.fillStyle = '#0F172A';
+            ctx.fillText(isPhase1 ? 'I' : 'II', lx, ly);
+          } else {
+            ctx.font = 'bold 14px Fredoka, sans-serif';
+            ctx.fillStyle = '#0F172A';
+            ctx.fillText(`♥${p.hp}`, lx, ly);
+          }
+        });
+
+        // Ships
+        game.ships.forEach(s => {
+          const owner = game.players.find(p => p.id === s.owner);
+          if (!owner) return;
+          const isTurnOwner = cur && cur.id === s.owner && game.phase === 'aim';
+          const isReady = isTurnOwner && game.turnPhase === 'command' && !s.acted;
+          const isFortifiable = isTurnOwner && game.turnPhase === 'build' && s.shields < s.maxShields;
+          const isArmed = game.armedShipId === s.id;
+
+          ctx.save();
+          ctx.translate(s.x, s.y);
+
+          if (isTurnOwner && game.turnPhase === 'command' && s.acted) {
+            ctx.globalAlpha = 0.72;
+          }
+
+          // Shield 1 (Cyan) & Shield 2 (Gold)
+          if (s.shields >= 1) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, s.r + 5, 0, Math.PI * 2);
+            ctx.strokeStyle = '#38BDF8';
+            ctx.shadowColor = '#38BDF8';
+            ctx.shadowBlur = 10;
+            ctx.lineWidth = 2.8;
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (s.shields >= 2) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, s.r + 10, 0, Math.PI * 2);
+            ctx.strokeStyle = '#FACC15';
+            ctx.shadowColor = '#FDE047';
+            ctx.shadowBlur = 14;
+            ctx.lineWidth = 2.8;
+            ctx.stroke();
+            ctx.restore();
+          }
+
+          if (isArmed) {
+            const pulse = 1 + Math.sin(timestamp * 0.012) * 0.14;
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, (s.r + 10) * pulse, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
+            ctx.shadowColor = '#FDE047';
+            ctx.shadowBlur = 22;
+            ctx.fill();
+            ctx.lineWidth = 3;
+            ctx.strokeStyle = '#FDE047';
+            ctx.stroke();
+            ctx.restore();
+          } else if (isReady || isFortifiable) {
+            ctx.beginPath();
+            ctx.arc(0, 0, s.r + 5 + s.shields * 5, 0, Math.PI * 2);
+            ctx.strokeStyle = isFortifiable ? 'rgba(56, 189, 248, 0.55)' : 'rgba(255,255,255,0.45)';
+            ctx.lineWidth = 2;
+            ctx.setLineDash(isFortifiable ? [4, 4] : []);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+
+          ctx.rotate(s.angle);
+
+          ctx.beginPath();
+          ctx.arc(0, 0, s.r, 0, Math.PI * 2);
+          ctx.fillStyle = owner.color;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = isArmed ? '#FDE047' : '#FFFFFF';
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(s.r * 0.55, 0);
+          ctx.lineTo(-s.r * 0.35, -s.r * 0.45);
+          ctx.lineTo(-s.r * 0.15, 0);
+          ctx.lineTo(-s.r * 0.35, s.r * 0.45);
+          ctx.closePath();
+          ctx.fillStyle = '#0F172A';
+          ctx.fill();
+
+          ctx.restore();
+        });
+
+        // Smaller Shot Disks
+        game.disks.forEach(d => {
+          const owner = game.players.find(p => p.id === d.owner);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+          ctx.fillStyle = d.pierce ? '#09090B' : '#FFFFFF';
+          ctx.shadowColor = d.pierce ? '#C084FC' : (owner ? owner.color : '#FFF');
+          ctx.shadowBlur = d.pierce ? 18 : 12;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = d.pierce ? '#C084FC' : (owner ? owner.color : '#FFF');
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Pullback Line Only (no forward trajectory or reticle)
+        if (game.aim) {
+          const { ship, cx, cy, isShoot } = game.aim;
+          const dx = ship.x - cx;
+          const dy = ship.y - cy;
+          const pullDist = Math.min(140, Math.hypot(dx, dy));
+          if (pullDist > 8) {
+            const ang = Math.atan2(dy, dx);
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(ship.x, ship.y);
+            ctx.lineTo(ship.x - Math.cos(ang) * pullDist, ship.y - Math.sin(ang) * pullDist);
+            ctx.strokeStyle = isShoot ? '#FDE047' : '#38BDF8';
+            ctx.lineWidth = 3;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // 5-Second Hold Progress Ring (appears gently after 0.35s hold on empty space)
+        if (game.holdSettings) {
+          const elapsed = performance.now() - game.holdSettings.startTime;
+          if (elapsed > 350) {
+            const progress = Math.min(1, elapsed / HOLD_SETTINGS_MS);
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(game.holdSettings.x, game.holdSettings.y, 28, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * progress);
+            ctx.strokeStyle = '#38BDF8';
+            ctx.lineWidth = 4;
+            ctx.lineCap = 'round';
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Particles
+        game.particles.forEach(pt => {
+          ctx.save();
+          ctx.globalAlpha = Math.max(0, pt.life);
+          ctx.fillStyle = pt.color;
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        });
+
+        requestAnimationFrame(render);
+      }
+
+      // =========================================================
+      // 8. DIRECT GESTURE INPUTS + 5-SECOND HOLD FOR SETTINGS
+      // =========================================================
+      function getPos(e) {
+        const rect = canvas.getBoundingClientRect();
+        return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        Sound.unlock();
+        const { x, y } = getPos(e);
+        const p = currentPlayer();
+
+        if (!p || !p.alive || p.isBot || game.phase !== 'aim') {
+          game.holdSettings = { x, y, startTime: performance.now() };
+          return;
+        }
+
+        if (game.turnPhase === 'build') {
+          const ship = game.ships.find(s => s.owner === p.id && Math.hypot(s.x - x, s.y - y) <= s.r + 22);
+          if (ship) {
+            // Allow tap-to-shield OR drag-to-launch (auto-entering Phase 2)!
+            game.aim = {
+              ship,
+              sx: x,
+              sy: y,
+              cx: x,
+              cy: y,
+              isShoot: false,
+              moved: false,
+              fromBuild: true
+            };
+            canvas.setPointerCapture(e.pointerId);
+            return;
+          }
+          const distToBase = Math.hypot(x - p.bx, y - p.by);
+          if (distToBase <= p.shieldR + 14) {
+            const myShipCount = game.ships.filter(s => s.owner === p.id).length;
+            if (myShipCount < MAX_SHIPS_PER_TEAM) {
+              const slot = getOpenSpawnSlot(p);
+              if (slot) {
+                spawnShipAt(p, slot);
+                return;
+              }
+            }
+          }
+          // Empty space -> start 3-second hold for settings
+          game.holdSettings = { x, y, startTime: performance.now() };
+          return;
+        }
+
+        // PHASE 2: Move or Shoot with EVERY un-acted friendly ship
+        const ship = game.ships.find(s => s.owner === p.id && !s.acted && Math.hypot(s.x - x, s.y - y) <= s.r + 22);
+        if (ship) {
+          const now = performance.now();
+          const isDoubleTap = game.lastTapShipId === ship.id && (now - game.lastTapTime) < 380;
+          if (isDoubleTap) {
+            game.armedShipId = (game.armedShipId === ship.id) ? null : ship.id;
+            if (game.armedShipId) Sound.charge();
+            game.lastTapShipId = null;
+          } else {
+            game.lastTapShipId = ship.id;
+            game.lastTapTime = now;
+          }
+
+          game.aim = {
+            ship,
+            sx: x,
+            sy: y,
+            cx: x,
+            cy: y,
+            isShoot: game.armedShipId === ship.id,
+            moved: false
+          };
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
+
+        // Empty space -> start 3-second hold for settings
+        game.holdSettings = { x, y, startTime: performance.now() };
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const { x, y } = getPos(e);
+        if (game.holdSettings && Math.hypot(x - game.holdSettings.x, y - game.holdSettings.y) > 18) {
+          game.holdSettings = null;
+        }
+        if (!game.aim) return;
+        game.aim.cx = x;
+        game.aim.cy = y;
+        if (Math.hypot(x - game.aim.sx, y - game.aim.sy) > 10) {
+          game.aim.moved = true;
+        }
+      });
+
+      canvas.addEventListener('pointerup', () => {
+        game.holdSettings = null;
+        if (!game.aim) return;
+        const { ship, cx, cy, isShoot, moved, fromBuild } = game.aim;
+        game.aim = null;
+
+        if (!moved) {
+          if (fromBuild && ship.shields < ship.maxShields) {
+            fortifyShip(ship);
+          }
+          return;
+        }
+
+        const dx = ship.x - cx;
+        const dy = ship.y - cy;
+        const pullDist = Math.min(140, Math.hypot(dx, dy));
+        if (pullDist < 14) {
+          if (fromBuild && ship.shields < ship.maxShields) {
+            fortifyShip(ship);
+          }
+          return;
+        }
+
+        if (fromBuild) {
+          game.turnPhase = 'command';
+        }
+
+        const angle = Math.atan2(dy, dx);
+        const powerNorm = pullDist / 140;
+
+        if (isShoot) {
+          fireDisk(ship, angle, powerNorm);
+        } else {
+          launchShip(ship, angle, powerNorm);
+        }
+      });
+
+      canvas.addEventListener('pointercancel', () => {
+        game.holdSettings = null;
+        game.aim = null;
+      });
+
+      // Setup Modal UI
+      function renderSetupSeats() {
+        const container = document.getElementById('player-seats');
+        container.innerHTML = '';
+        const indices = setupState.playerCount === 2 ? [0, 1] : setupState.playerCount === 3 ? [0, 1, 2] : [0, 1, 2, 3];
+        indices.forEach(idx => {
+          const t = TEAMS[idx];
+          const lvl = setupState.botLevels[idx];
+          const label = lvl === 'easy' ? '🤖 Bot (Easy)' : lvl === 'normal' ? '🤖 Bot (Normal)' : lvl === 'hard' ? '🤖 Bot (Hard)' : '👤 Human';
+          const row = document.createElement('div');
+          row.className = 'flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700';
+          row.innerHTML = `
+            <div class="flex items-center gap-2.5">
+              <span class="w-4 h-4 rounded-full" style="background:${t.color}"></span>
+              <span class="text-sm font-semibold text-white">${t.name} Team (${t.edge})</span>
+            </div>
+            <button data-seat="${idx}" class="seat-toggle px-2.5 py-1 rounded-lg text-xs font-bold ${
+              lvl ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-400/40' : 'bg-slate-700 text-slate-200'
+            }">${label}</button>
+          `;
+          container.appendChild(row);
+        });
+
+        const cycle = [null, 'easy', 'normal', 'hard'];
+        container.querySelectorAll('.seat-toggle').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const seat = Number(btn.dataset.seat);
+            const curIdx = cycle.indexOf(setupState.botLevels[seat]);
+            setupState.botLevels[seat] = cycle[(curIdx + 1) % cycle.length];
+            renderSetupSeats();
+          });
+        });
+      }
+
+      document.querySelectorAll('.pcount-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          setupState.playerCount = Number(btn.dataset.pcount);
+          document.querySelectorAll('.pcount-btn').forEach(b => {
+            const active = Number(b.dataset.pcount) === setupState.playerCount;
+            b.className = `pcount-btn py-2 rounded-xl font-bold text-sm ${
+              active ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 text-slate-300 border border-slate-700'
+            }`;
+          });
+          renderSetupSeats();
+        });
+      });
+
+      function resolveLastStandModal(choice) {
+        document.getElementById('last-stand-modal').classList.add('hidden');
+        game.awaitingLastStand = false;
+        const p = currentPlayer();
+        if (p) applyLastStandChoice(p, choice);
+        const myShips = game.ships.filter(s => s.owner === p.id);
+        game.phase1ActionsLeft = (p && p.hp === 1 && myShips.length === 0) ? 2 : 1;
+        const canSpawn = p && myShips.length < MAX_SHIPS_PER_TEAM && getOpenSpawnSlot(p) !== null;
+        const canFortify = myShips.some(s => s.shields < s.maxShields);
+        if (!canSpawn && !canFortify) {
+          beginCommandPhase();
+        } else {
+          game.turnPhase = 'build';
+          announceCenter(`${p.name} Team`, p.color, game.phase1ActionsLeft === 2 ? '1. Build or Shield (2 Actions!)' : '1. Build or Shield');
+        }
+      }
+      document.getElementById('btn-ls-shield').addEventListener('click', () => resolveLastStandModal('shield'));
+      document.getElementById('btn-ls-range').addEventListener('click', () => resolveLastStandModal('range'));
+
+      document.getElementById('btn-start-match').addEventListener('click', () => {
+        Sound.unlock();
+        startNewMatch();
+      });
+
+      document.getElementById('btn-resume-match').addEventListener('click', () => {
+        document.getElementById('setup-modal').classList.add('hidden');
+      });
+
+      document.getElementById('btn-play-again').addEventListener('click', () => {
+        document.getElementById('win-modal').classList.add('hidden');
+        document.getElementById('setup-modal').classList.remove('hidden');
+      });
+
+      document.getElementById('btn-rules').addEventListener('click', () => {
+        document.getElementById('rules-modal').classList.remove('hidden');
+      });
+      ['btn-close-rules', 'btn-rules-done'].forEach(id => {
+        document.getElementById(id).addEventListener('click', () => {
+          document.getElementById('rules-modal').classList.add('hidden');
+        });
+      });
+
+      document.getElementById('btn-sound').addEventListener('click', (e) => {
+        Sound.muted = !Sound.muted;
+        e.currentTarget.textContent = Sound.muted ? '🔇 Sound: Off' : '🔊 Sound: On';
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+      window.onload = () => {
+        initStars();
+        resizeCanvas();
+        renderSetupSeats();
+        startNewMatch();
+        document.getElementById('setup-modal').classList.remove('hidden');
+        requestAnimationFrame(render);
+      };
+    })();
+  </script>
+</body>
+</html>
