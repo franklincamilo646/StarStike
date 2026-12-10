@@ -1,3 +1,4 @@
+```html
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -251,6 +252,8 @@
         orbs: [],
         asteroids: [],
         shockwaves: [],
+        explosions: [],
+        shake: 0,
         particles: [],
         stars: [],
         turnIdx: 0,
@@ -279,7 +282,7 @@
       // 3. SETUP & CENTER ANNOUNCEMENT
       // =========================================================
       function computeBaseGeometry(edge, w, h) {
-        const baseR = Math.min(w, h) * 0.095;
+        const baseR = Math.min(w, h) * 0.11875;
         const shieldR = baseR * 1.72;
         if (edge === 'bottom') {
           return { bx: w * 0.5, by: h, baseR, shieldR, startAngle: Math.PI, endAngle: Math.PI * 2 };
@@ -383,6 +386,8 @@
         game.orbs = [];
         game.asteroids = [];
         game.shockwaves = [];
+        game.explosions = [];
+        game.shake = 0;
         game.particles = [];
         game.aim = null;
         game.holdSettings = null;
@@ -851,6 +856,22 @@
         game.simTimer = 0;
       }
 
+      function spawnExplosion(x, y, color, big = false) {
+        game.explosions.push({
+          x,
+          y,
+          r: big ? 12 : 8,
+          maxR: big ? 58 : 36,
+          life: 1.0,
+          color: color || '#FB923C'
+        });
+        game.shake = Math.max(game.shake, big ? 9 : 5);
+        spawnParticles(x, y, '#FFFFFF', big ? 12 : 7);
+        spawnParticles(x, y, '#FDE047', big ? 14 : 9);
+        spawnParticles(x, y, '#FB923C', big ? 14 : 9);
+        if (color) spawnParticles(x, y, color, big ? 12 : 8);
+      }
+
       function spawnParticles(x, y, color, count = 12) {
         for (let i = 0; i < count; i++) {
           const ang = (Math.PI * 2 * i) / count + Math.random() * 0.5;
@@ -898,6 +919,18 @@
           sw.r += sw.speed * dt;
           sw.life -= dt * 1.4;
           if (sw.life <= 0) game.shockwaves.splice(i, 1);
+        }
+
+        for (let i = game.explosions.length - 1; i >= 0; i--) {
+          const ex = game.explosions[i];
+          ex.r += (ex.maxR - ex.r) * Math.min(1, dt * 11);
+          ex.life -= dt * 2.4;
+          if (ex.life <= 0) game.explosions.splice(i, 1);
+        }
+        if (game.shake > 0.1) {
+          game.shake *= Math.exp(-14 * dt);
+        } else {
+          game.shake = 0;
         }
 
         for (let i = game.asteroids.length - 1; i >= 0; i--) {
@@ -1030,6 +1063,18 @@
           const d = game.disks[i];
           d.x += d.vx * dt;
           d.y += d.vy * dt;
+          if (Math.random() < 0.65) {
+            const mang = Math.atan2(d.vy, d.vx);
+            game.particles.push({
+              x: d.x - Math.cos(mang) * d.r * 1.2,
+              y: d.y - Math.sin(mang) * d.r * 1.2,
+              vx: -Math.cos(mang) * 35 + (Math.random() - 0.5) * 28,
+              vy: -Math.sin(mang) * 35 + (Math.random() - 0.5) * 28,
+              color: d.pierce ? '#C084FC' : (Math.random() < 0.5 ? '#FB923C' : '#FDE047'),
+              r: 2 + Math.random() * 2,
+              life: 0.65
+            });
+          }
           d.vx *= diskFriction;
           d.vy *= diskFriction;
 
@@ -1080,14 +1125,14 @@
               const hadTwo = victim.shields >= 2;
               victim.shields--;
               game.stats.shieldsBroken++;
-              spawnParticles(victim.x, victim.y, hadTwo ? '#FACC15' : '#38BDF8', 16);
+              spawnExplosion(d.x, d.y, hadTwo ? '#FACC15' : '#38BDF8', false);
               Sound.shieldBreak();
               game.disks.splice(i, 1);
               continue;
             }
             const victimTeam = game.players.find(p => p.id === victim.owner);
             game.stats.shipsDestroyed++;
-            spawnParticles(victim.x, victim.y, victimTeam ? victimTeam.color : '#FFF', 18);
+            spawnExplosion(victim.x, victim.y, victimTeam ? victimTeam.color : '#FFF', true);
             game.ships.splice(hitShipIdx, 1);
             game.disks.splice(i, 1);
             Sound.destroy();
@@ -1101,8 +1146,7 @@
             if (p.shieldUp && !d.pierce && distToCenter <= p.shieldR + d.r) {
               p.shieldUp = false;
               game.stats.shieldsBroken++;
-              spawnParticles(d.x, d.y, '#FFFFFF', 14);
-              spawnParticles(d.x, d.y, p.color, 12);
+              spawnExplosion(d.x, d.y, p.color, false);
               Sound.shieldBreak();
               game.disks.splice(i, 1);
               hitBase = true;
@@ -1113,7 +1157,7 @@
               if (p.hp > 0) {
                 p.shieldUp = true; // Base shield recharges every time the main base takes damage!
               }
-              spawnParticles(d.x, d.y, p.color, 22);
+              spawnExplosion(d.x, d.y, p.color, true);
               Sound.baseHit();
 
               // Half-HP Base Shockwave: pushes all enemies back 3/4 of the field away!
@@ -1186,6 +1230,11 @@
 
         ctx.fillStyle = '#070B19';
         ctx.fillRect(0, 0, w, h);
+
+        ctx.save();
+        if (game.shake > 0) {
+          ctx.translate((Math.random() - 0.5) * game.shake * 2, (Math.random() - 0.5) * game.shake * 2);
+        }
 
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
         ctx.lineWidth = 1;
@@ -1300,16 +1349,87 @@
           ctx.stroke();
           ctx.restore();
 
-          // Semicircle Base
+          // Semicircle Armored Space Citadel Base
           ctx.save();
           ctx.beginPath();
           ctx.arc(p.bx, p.by, p.baseR, p.startAngle, p.endAngle);
           ctx.closePath();
-          ctx.fillStyle = p.color;
-          ctx.shadowBlur = 0;
+          ctx.clip();
+
+          // Metallic hull plating gradient + team color armor trim
+          const bGrad = ctx.createRadialGradient(p.bx, p.by, p.baseR * 0.12, p.bx, p.by, p.baseR);
+          bGrad.addColorStop(0, '#1E293B');
+          bGrad.addColorStop(0.45, '#475569');
+          bGrad.addColorStop(0.82, '#94A3B8');
+          bGrad.addColorStop(1, '#334155');
+          ctx.fillStyle = bGrad;
+          ctx.fillRect(p.bx - p.baseR, p.by - p.baseR, p.baseR * 2, p.baseR * 2);
+
+          // Team-colored outer armor band
+          ctx.beginPath();
+          ctx.arc(p.bx, p.by, p.baseR * 0.88, p.startAngle, p.endAngle);
+          ctx.strokeStyle = p.color;
+          ctx.globalAlpha = 0.55;
+          ctx.lineWidth = p.baseR * 0.16;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+
+          // Concentric panel seams & radial structural struts
+          [0.42, 0.72].forEach(frac => {
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.baseR * frac, p.startAngle, p.endAngle);
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+          });
+          const span = p.endAngle - p.startAngle;
+          for (let rIdx = 1; rIdx <= 5; rIdx++) {
+            const ang = p.startAngle + (span * rIdx) / 6;
+            ctx.beginPath();
+            ctx.moveTo(p.bx + Math.cos(ang) * p.baseR * 0.22, p.by + Math.sin(ang) * p.baseR * 0.22);
+            ctx.lineTo(p.bx + Math.cos(ang) * p.baseR * 0.96, p.by + Math.sin(ang) * p.baseR * 0.96);
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
+            ctx.lineWidth = 2;
+            ctx.stroke();
+          }
+
+          // Twin defense turrets on the station rim
+          [0.25, 0.75].forEach(tFrac => {
+            const tang = p.startAngle + span * tFrac;
+            const tx = p.bx + Math.cos(tang) * p.baseR * 0.76;
+            const ty = p.by + Math.sin(tang) * p.baseR * 0.76;
+            ctx.save();
+            ctx.translate(tx, ty);
+            ctx.rotate(tang);
+            ctx.fillStyle = '#1E293B';
+            ctx.beginPath();
+            ctx.arc(0, 0, p.baseR * 0.08, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#CBD5E1';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(0, -2); ctx.lineTo(p.baseR * 0.13, -2);
+            ctx.moveTo(0, 2); ctx.lineTo(p.baseR * 0.13, 2);
+            ctx.stroke();
+            ctx.restore();
+          });
+
+          // Central glowing reactor core at base origin
+          ctx.beginPath();
+          ctx.arc(p.bx, p.by, p.baseR * 0.24, 0, Math.PI * 2);
+          ctx.fillStyle = '#0F172A';
           ctx.fill();
+          ctx.beginPath();
+          ctx.arc(p.bx, p.by, p.baseR * 0.16, 0, Math.PI * 2);
+          ctx.fillStyle = '#38BDF8';
+          ctx.shadowColor = '#38BDF8';
+          ctx.shadowBlur = 12;
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.restore();
 
           // Outline around base: Phase 1 = very bright Gold, Phase 2 = very bright Electric Cyan, Idle = subtle White
+          ctx.save();
           if (isPhase1 || isPhase2) {
             const ringColor = isPhase1 ? '#FACC15' : '#38BDF8';
             const glowColor = isPhase1 ? '#FDE047' : '#7DD3FC';
@@ -1343,22 +1463,31 @@
           ctx.restore();
 
           const midAng = (p.startAngle + p.endAngle) * 0.5;
-          const lx = p.bx + Math.cos(midAng) * (p.baseR * 0.48);
-          const ly = p.by + Math.sin(midAng) * (p.baseR * 0.48);
+          const lx = p.bx + Math.cos(midAng) * (p.baseR * 0.52);
+          const ly = p.by + Math.sin(midAng) * (p.baseR * 0.52);
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(lx, ly, Math.max(12, p.baseR * 0.24), 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.86)';
+          ctx.fill();
+          ctx.strokeStyle = isPhase1 ? '#FACC15' : isPhase2 ? '#38BDF8' : p.color;
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
           if (isPhase1 || isPhase2) {
-            ctx.font = 'bold 20px Fredoka, sans-serif';
-            ctx.fillStyle = '#0F172A';
+            ctx.font = 'bold 18px Fredoka, sans-serif';
+            ctx.fillStyle = isPhase1 ? '#FEF08A' : '#E0F2FE';
             ctx.fillText(isPhase1 ? 'I' : 'II', lx, ly);
           } else {
-            ctx.font = 'bold 14px Fredoka, sans-serif';
-            ctx.fillStyle = '#0F172A';
+            ctx.font = 'bold 13px Fredoka, sans-serif';
+            ctx.fillStyle = '#F8FAFC';
             ctx.fillText(`♥${p.hp}`, lx, ly);
           }
+          ctx.restore();
         });
 
-        // Ships
+        // Armored Carrier Ships (Circular Sci-Fi Gunships)
         game.ships.forEach(s => {
           const owner = game.players.find(p => p.id === s.owner);
           if (!owner) return;
@@ -1398,6 +1527,19 @@
             ctx.restore();
           }
 
+          // Pierce Orb loaded aura
+          if (s.pierce) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
+            ctx.strokeStyle = '#C084FC';
+            ctx.shadowColor = '#A855F7';
+            ctx.shadowBlur = 14;
+            ctx.lineWidth = 2.4;
+            ctx.stroke();
+            ctx.restore();
+          }
+
           if (isArmed) {
             const pulse = 1 + Math.sin(timestamp * 0.012) * 0.14;
             ctx.save();
@@ -1422,39 +1564,194 @@
           }
 
           ctx.rotate(s.angle);
+          const r = s.r;
 
+          // 1. Metallic circular hull base
+          const hGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, r * 0.1, 0, 0, r);
+          hGrad.addColorStop(0, '#E2E8F0');
+          hGrad.addColorStop(0.55, '#94A3B8');
+          hGrad.addColorStop(1, '#334155');
           ctx.beginPath();
-          ctx.arc(0, 0, s.r, 0, Math.PI * 2);
-          ctx.fillStyle = owner.color;
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fillStyle = hGrad;
           ctx.fill();
-          ctx.lineWidth = 2.5;
+
+          // Team color armor trim arc
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
+          ctx.strokeStyle = owner.color;
+          ctx.globalAlpha *= 0.85;
+          ctx.lineWidth = r * 0.18;
+          ctx.stroke();
+          ctx.globalAlpha = (isTurnOwner && game.turnPhase === 'command' && s.acted) ? 0.72 : 1;
+
+          // 2. Side hangar bays (top & bottom)
+          ctx.fillStyle = '#0F172A';
+          ctx.fillRect(-r * 0.3, -r * 0.72, r * 0.58, r * 0.34);
+          ctx.fillRect(-r * 0.3, r * 0.38, r * 0.58, r * 0.34);
+          ctx.fillStyle = '#38BDF8';
+          ctx.fillRect(-r * 0.18, -r * 0.66, r * 0.08, r * 0.22);
+          ctx.fillRect(-r * 0.18, r * 0.44, r * 0.08, r * 0.22);
+
+          // 3. Radial structural ribs
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.6)';
+          ctx.lineWidth = 1.2;
+          for (let a = 0; a < 4; a++) {
+            const ang = (Math.PI / 4) + (a * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(Math.cos(ang) * r * 0.32, Math.sin(ang) * r * 0.32);
+            ctx.lineTo(Math.cos(ang) * r * 0.92, Math.sin(ang) * r * 0.92);
+            ctx.stroke();
+
+            // Tiny diagonal twin-barrel turrets
+            const tx = Math.cos(ang) * r * 0.66;
+            const ty = Math.sin(ang) * r * 0.66;
+            ctx.fillStyle = '#1E293B';
+            ctx.beginPath();
+            ctx.arc(tx, ty, r * 0.11, 0, Math.PI * 2);
+            ctx.fill();
+          }
+
+          // 4. Rear glowing thrusters (-x)
+          [-0.28, 0.28].forEach(yf => {
+            ctx.fillStyle = '#1E293B';
+            ctx.fillRect(-r * 0.92, r * yf - r * 0.12, r * 0.34, r * 0.24);
+            ctx.fillStyle = '#38BDF8';
+            ctx.fillRect(-r * 0.95, r * yf - r * 0.07, r * 0.12, r * 0.14);
+          });
+
+          // 5. Forward armored bridge (+x nose)
+          ctx.beginPath();
+          ctx.moveTo(r * 0.94, 0);
+          ctx.lineTo(r * 0.34, -r * 0.28);
+          ctx.lineTo(r * 0.24, 0);
+          ctx.lineTo(r * 0.34, r * 0.28);
+          ctx.closePath();
+          ctx.fillStyle = '#CBD5E1';
+          ctx.fill();
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          // Glowing bridge visor
+          ctx.fillStyle = '#38BDF8';
+          ctx.beginPath();
+          ctx.arc(r * 0.56, 0, r * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          // 6. Central swirling reactor core
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
+          ctx.fillStyle = '#0F172A';
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
+          ctx.strokeStyle = '#FB923C';
+          ctx.lineWidth = 1.8;
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.15, 0, Math.PI * 2);
+          ctx.fillStyle = s.pierce ? '#C084FC' : '#7DD3FC';
+          ctx.fill();
+
+          // Outer hull crisp outline
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.lineWidth = 2.2;
           ctx.strokeStyle = isArmed ? '#FDE047' : '#FFFFFF';
           ctx.stroke();
 
+          ctx.restore();
+        });
+
+        // Missiles (rotated along flight vector with fins & rocket exhaust)
+        game.disks.forEach(d => {
+          const owner = game.players.find(p => p.id === d.owner);
+          const ang = Math.atan2(d.vy, d.vx);
+          const mr = d.r;
+          const flicker = 0.8 + Math.random() * 0.55;
+          ctx.save();
+          ctx.translate(d.x, d.y);
+          ctx.rotate(ang);
+
+          // Rocket exhaust flame
           ctx.beginPath();
-          ctx.moveTo(s.r * 0.55, 0);
-          ctx.lineTo(-s.r * 0.35, -s.r * 0.45);
-          ctx.lineTo(-s.r * 0.15, 0);
-          ctx.lineTo(-s.r * 0.35, s.r * 0.45);
+          ctx.moveTo(-mr * 0.9, -mr * 0.42);
+          ctx.lineTo(-mr * (2.2 * flicker), 0);
+          ctx.lineTo(-mr * 0.9, mr * 0.42);
           ctx.closePath();
-          ctx.fillStyle = '#0F172A';
+          ctx.fillStyle = d.pierce ? '#A855F7' : '#FB923C';
+          ctx.shadowColor = d.pierce ? '#C084FC' : '#FDE047';
+          ctx.shadowBlur = 14;
+          ctx.fill();
+
+          // Inner white-hot flame core
+          ctx.beginPath();
+          ctx.moveTo(-mr * 0.85, -mr * 0.22);
+          ctx.lineTo(-mr * (1.5 * flicker), 0);
+          ctx.lineTo(-mr * 0.85, mr * 0.22);
+          ctx.closePath();
+          ctx.fillStyle = '#FEF9C3';
+          ctx.fill();
+
+          // Rear stabilizer fins
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = d.pierce ? '#C084FC' : (owner ? owner.color : '#38BDF8');
+          ctx.beginPath();
+          ctx.moveTo(-mr * 0.95, -mr * 0.35);
+          ctx.lineTo(-mr * 1.2, -mr * 0.9);
+          ctx.lineTo(-mr * 0.35, -mr * 0.35);
+          ctx.closePath();
+          ctx.fill();
+          ctx.beginPath();
+          ctx.moveTo(-mr * 0.95, mr * 0.35);
+          ctx.lineTo(-mr * 1.2, mr * 0.9);
+          ctx.lineTo(-mr * 0.35, mr * 0.35);
+          ctx.closePath();
+          ctx.fill();
+
+          // Metallic missile fuselage
+          ctx.fillStyle = d.pierce ? '#18181B' : '#E2E8F0';
+          ctx.strokeStyle = d.pierce ? '#C084FC' : '#0F172A';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.roundRect(-mr * 0.95, -mr * 0.42, mr * 1.35, mr * 0.84, 2);
+          ctx.fill();
+          ctx.stroke();
+
+          // Pointed warhead nose cone
+          ctx.beginPath();
+          ctx.moveTo(mr * 0.4, -mr * 0.42);
+          ctx.lineTo(mr * 1.45, 0);
+          ctx.lineTo(mr * 0.4, mr * 0.42);
+          ctx.closePath();
+          ctx.fillStyle = d.pierce ? '#C084FC' : (owner ? owner.color : '#F43F5E');
           ctx.fill();
 
           ctx.restore();
         });
 
-        // Smaller Shot Disks
-        game.disks.forEach(d => {
-          const owner = game.players.find(p => p.id === d.owner);
+        // Explosions (expanding fireball + shockwave ring)
+        game.explosions.forEach(ex => {
+          const alpha = Math.max(0, ex.life);
           ctx.save();
+          ctx.globalAlpha = alpha;
+
+          const fGrad = ctx.createRadialGradient(ex.x, ex.y, 0, ex.x, ex.y, ex.r);
+          fGrad.addColorStop(0, '#FFFFFF');
+          fGrad.addColorStop(0.35, '#FDE047');
+          fGrad.addColorStop(0.7, '#FB923C');
+          fGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+          ctx.fillStyle = fGrad;
           ctx.beginPath();
-          ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-          ctx.fillStyle = d.pierce ? '#09090B' : '#FFFFFF';
-          ctx.shadowColor = d.pierce ? '#C084FC' : (owner ? owner.color : '#FFF');
-          ctx.shadowBlur = d.pierce ? 18 : 12;
+          ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
           ctx.fill();
-          ctx.lineWidth = 2.5;
-          ctx.strokeStyle = d.pierce ? '#C084FC' : (owner ? owner.color : '#FFF');
+
+          ctx.beginPath();
+          ctx.arc(ex.x, ex.y, ex.r * 1.15, 0, Math.PI * 2);
+          ctx.strokeStyle = ex.color;
+          ctx.lineWidth = 3 * alpha;
+          ctx.shadowColor = ex.color;
+          ctx.shadowBlur = 16;
           ctx.stroke();
           ctx.restore();
         });
@@ -1506,6 +1803,7 @@
           ctx.restore();
         });
 
+        ctx.restore();
         requestAnimationFrame(render);
       }
 
