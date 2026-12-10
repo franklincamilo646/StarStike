@@ -116,7 +116,7 @@
         <li><strong class="text-cyan-300">Phase 1 (Build or Shield):</strong> Tap your base to spawn a new fighter on your shield line, or tap a ship to give it a shield.</li>
         <li><strong class="text-amber-300">Phase 2 (Move &amp; Shoot):</strong> Pull back on any ready ship to move it, or <strong>double-tap</strong> a ship so it glows gold and pull back to shoot a disk. You can act with every ship!</li>
         <li><strong class="text-rose-300">Base Shields:</strong> Solid shield lines block 1 enemy shot, turn dashed when broken, and recharge whenever your base takes damage.</li>
-        <li><strong class="text-yellow-300">Orbs &amp; Asteroids:</strong> Gold Orbs grant +1 shield &amp; max 2 capacity (+1 range/shield). Rare <strong>Black Pierce Orbs</strong> make your next shot ignore shields! Floating asteroids act as moving bumpers.</li>
+        <li><strong class="text-yellow-300">Power-Up Orbs &amp; Asteroids:</strong> Two Mystery Orbs appear randomly across both halves of the map—grab one for a random power-up (Triple Shot, Homing Missile, Shield Up, Pierce Shot, or Range Overdrive)! Floating asteroids act as solid bumpers, while derelict ship debris blocks ships until blown up with 1 plasma shot!</li>
         <li><strong class="text-purple-300">Comeback Mechanics:</strong> At half HP, bases emit a shockwave pushing enemies back. At 1 HP, pick a <strong>Last-Stand Overdrive</strong> (Free Shield or +1 Range)—and if you have 0 ships at 1 HP, you get <strong>2 Phase-1 actions</strong>!</li>
         <li><strong class="text-slate-200">Settings:</strong> Hold empty space for 3 seconds anytime during a match.</li>
       </ul>
@@ -211,6 +211,7 @@
           setTimeout(() => this.tone(360, 0.16, 'sine', 0.12, 140), 50);
         },
         destroy() { this.tone(160, 0.24, 'sawtooth', 0.16, 55); },
+        explode() { this.destroy(); },
         baseHit() {
           this.tone(140, 0.26, 'square', 0.15, 45);
           setTimeout(() => this.tone(110, 0.22, 'sawtooth', 0.12, 40), 90);
@@ -243,7 +244,7 @@
 
       const BASE_MAX_HP = 4;
       const MAX_SHIPS_PER_TEAM = 5;
-      const GRID_SIZE = 52;
+      const GRID_SIZE = 42;
       const HOLD_SETTINGS_MS = 3000;
 
       const setupState = {
@@ -262,8 +263,12 @@
         disks: [],
         orbs: [],
         asteroids: [],
+        debris: [],
         shockwaves: [],
         explosions: [],
+        shipExplosions: [],
+        bulletTime: 0,
+        bulletTarget: null,
         shake: 0,
         particles: [],
         stars: [],
@@ -274,10 +279,14 @@
         awaitingLastStand: false,
         armedShipId: null,
         turnCount: 0,
+        nextOrbTurn: 4,
+        orbCadenceIdx: 0,
         lastTapShipId: null,
         lastTapTime: 0,
         aim: null,
-        holdSettings: null, // { x, y, startTime }
+        holdSettings: null,
+        inspectShip: null,
+        holdInspectTimer: null, // { x, y, startTime }
         simTimer: 0,
         lastTime: 0,
         announceTimer: null,
@@ -293,7 +302,7 @@
       // 3. SETUP & CENTER ANNOUNCEMENT
       // =========================================================
       function computeBaseGeometry(edge, w, h) {
-        const baseR = Math.min(w, h) * 0.11875;
+        const baseR = Math.min(w, h) * 0.095;
         const shieldR = baseR * 1.72;
         if (edge === 'bottom') {
           return { bx: w * 0.5, by: h, baseR, shieldR, startAngle: Math.PI, endAngle: Math.PI * 2 };
@@ -331,31 +340,110 @@
         return null;
       }
 
-      function spawnCenterOrb(type = 'gold') {
-        if (game.orbs.some(o => o.type === type)) return;
-        let x = game.width * 0.5 + (type === 'pierce' ? 36 : 0);
-        let y = game.height * 0.5;
-        const blocked = game.ships.some(s => Math.hypot(s.x - x, s.y - y) < game.shipR * 2.5);
-        if (blocked) {
-          for (let tries = 0; tries < 12; tries++) {
-            const ang = (Math.PI * 2 * tries) / 12;
-            const cx = game.width * 0.5 + Math.cos(ang) * (game.shipR * 3);
-            const cy = game.height * 0.5 + Math.sin(ang) * (game.shipR * 3);
-            if (!game.ships.some(s => Math.hypot(s.x - cx, s.y - cy) < game.shipR * 2.5)) {
-              x = cx;
-              y = cy;
-              break;
-            }
+      function spawnRandomOrbForHalf(half) {
+        if (game.orbs.some(o => o.half === half)) return;
+        const w = game.width;
+        const h = game.height;
+        const pad = 20;
+        const verticalSplit = h >= w;
+        let bestX = w * 0.5;
+        let bestY = h * 0.5;
+
+        for (let tries = 0; tries < 28; tries++) {
+          let x, y;
+          if (verticalSplit) {
+            x = pad + Math.random() * Math.max(10, w - pad * 2);
+            const yMin = half === 0 ? pad : h * 0.5 + 14;
+            const yMax = half === 0 ? h * 0.5 - 14 : h - pad;
+            y = yMin + Math.random() * Math.max(10, yMax - yMin);
+          } else {
+            const xMin = half === 0 ? pad : w * 0.5 + 14;
+            const xMax = half === 0 ? w * 0.5 - 14 : w - pad;
+            x = xMin + Math.random() * Math.max(10, xMax - xMin);
+            y = pad + Math.random() * Math.max(10, h - pad * 2);
+          }
+
+          const inBase = game.players.some(p => p.alive && Math.hypot(x - p.bx, y - p.by) < p.baseR + 24);
+          const nearShip = game.ships.some(s => Math.hypot(x - s.x, y - s.y) < s.r + 22);
+          const nearOrb = game.orbs.some(o => Math.hypot(x - o.x, y - o.y) < 34);
+          const nearDebris = game.debris.some(d => Math.hypot(x - d.x, y - d.y) < d.r + 20);
+          if (!inBase && !nearShip && !nearOrb && !nearDebris) {
+            bestX = x;
+            bestY = y;
+            break;
+          }
+          if (tries === 0) {
+            bestX = x;
+            bestY = y;
           }
         }
-        game.orbs.push({ x, y, r: type === 'pierce' ? 10 : 9, type, pulse: Math.random() * Math.PI * 2 });
+        game.orbs.push({ x: bestX, y: bestY, r: 9, type: 'mystery', half, pulse: Math.random() * Math.PI * 2 });
+      }
+
+      function replenishMysteryOrbs() {
+        spawnRandomOrbForHalf(0);
+        spawnRandomOrbForHalf(1);
+      }
+
+      function grantRandomPowerUp(ship, orb) {
+        const pool = [
+          {
+            id: 'triple',
+            label: '⚡ Triple Shot!',
+            color: '#FB923C',
+            available: !ship.tripleShot,
+            apply: () => { ship.tripleShot = true; }
+          },
+          {
+            id: 'homing',
+            label: '🎯 Homing Missile!',
+            color: '#22D3EE',
+            available: !ship.homing,
+            apply: () => { ship.homing = true; }
+          },
+          {
+            id: 'shieldUp',
+            label: '🛡️ Shield Up!',
+            color: '#34D399',
+            available: true,
+            apply: () => {
+              ship.shields += 1;
+              ship.maxShields = Math.max(ship.maxShields, ship.shields);
+            }
+          },
+          {
+            id: 'pierce',
+            label: '💜 Pierce Shot!',
+            color: '#C084FC',
+            available: !ship.pierce,
+            apply: () => { ship.pierce = true; }
+          },
+          {
+            id: 'overdrive',
+            label: '🚀 Range Overdrive!',
+            color: '#FACC15',
+            available: (ship.rangeBonus || 0) < 2 || ship.shields < ship.maxShields,
+            apply: () => {
+              ship.maxShields = Math.max(ship.maxShields, 2);
+              ship.shields = Math.min(ship.maxShields, ship.shields + 1);
+              ship.rangeBonus = Math.min(2, (ship.rangeBonus || 0) + 1);
+            }
+          }
+        ];
+        const choices = pool.filter(p => p.available);
+        const pick = (choices.length > 0 ? choices : pool)[Math.floor(Math.random() * (choices.length > 0 ? choices.length : pool.length))];
+        pick.apply();
+        spawnParticles(orb.x, orb.y, pick.color, 22);
+        Sound.upgrade();
+        const owner = game.players.find(p => p.id === ship.owner);
+        announceCenter(`${owner ? owner.name : 'Power-Up'}!`, pick.color, pick.label);
       }
 
       function spawnFloatingAsteroid() {
         if (game.asteroids.length >= 2) return;
         const w = game.width;
         const h = game.height;
-        const r = 18 + Math.random() * 10;
+        const r = 14 + Math.random() * 8;
         const fromLeft = Math.random() < 0.5;
         const x = fromLeft ? -r : w + r;
         const y = h * (0.28 + Math.random() * 0.44);
@@ -368,6 +456,26 @@
           return { x: Math.cos(ang) * rad, y: Math.sin(ang) * rad };
         });
         game.asteroids.push({ x, y, vx, vy, r, rot: Math.random() * Math.PI * 2, rotSpeed: (Math.random() - 0.5) * 0.6, verts });
+      }
+
+      function spawnDebris(x, y, shipR, color) {
+        const r = Math.max(10, shipR * 0.72);
+        const verts = Array.from({ length: 6 }, (_, i) => {
+          const ang = (Math.PI * 2 * i) / 6;
+          const rad = r * (0.68 + Math.random() * 0.42);
+          return { x: Math.cos(ang) * rad, y: Math.sin(ang) * rad };
+        });
+        game.debris.push({
+          x,
+          y,
+          r,
+          rot: Math.random() * Math.PI * 2,
+          color: color || '#64748B',
+          verts
+        });
+        if (game.debris.length > 8) {
+          game.debris.shift();
+        }
       }
 
       function announceCenter(teamName, color, phaseText) {
@@ -396,15 +504,23 @@
         game.disks = [];
         game.orbs = [];
         game.asteroids = [];
+        game.debris = [];
         game.shockwaves = [];
         game.explosions = [];
+        game.shipExplosions = [];
+        game.bulletTime = 0;
+        game.bulletTarget = null;
         game.shake = 0;
         game.particles = [];
         game.aim = null;
         game.holdSettings = null;
+        game.inspectShip = null;
+        clearTimeout(game.holdInspectTimer);
         game.armedShipId = null;
         game.turnIdx = 0;
         game.turnCount = 0;
+        game.nextOrbTurn = 4;
+        game.orbCadenceIdx = 0;
         game.phase1ActionsLeft = 1;
         game.awaitingLastStand = false;
         game.phase = 'aim';
@@ -453,6 +569,8 @@
             maxShields: 1,
             rangeBonus: 0,
             pierce: false,
+            tripleShot: false,
+            homing: false,
             acted: false
           });
         });
@@ -471,8 +589,8 @@
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
         game.width = rect.width;
         game.height = rect.height;
-        game.shipR = Math.max(14, Math.min(23, Math.min(rect.width, rect.height) * 0.03));
-        game.diskR = Math.max(6, Math.round(game.shipR * 0.44));
+        game.shipR = Math.max(11, Math.min(18, Math.min(rect.width, rect.height) * 0.024));
+        game.diskR = Math.max(5, Math.round(game.shipR * 0.44));
 
         canvas.width = Math.floor(rect.width * dpr);
         canvas.height = Math.floor(rect.height * dpr);
@@ -518,6 +636,17 @@
         }
       }
 
+      function isMaxFleetAllShielded(player) {
+        if (!player) return false;
+        const myShips = game.ships.filter(s => s.owner === player.id);
+        return myShips.length >= MAX_SHIPS_PER_TEAM && myShips.every(s => s.shields >= s.maxShields);
+      }
+
+      function canFortifyShipInBuild(ship, player) {
+        if (!ship || !player) return false;
+        return ship.shields < ship.maxShields || isMaxFleetAllShielded(player);
+      }
+
       function beginBuildPhase() {
         const p = currentPlayer();
         if (!p) return;
@@ -530,12 +659,11 @@
           if (s.owner === p.id) s.acted = false;
         });
 
-        // Orbs & floating asteroids
-        if (game.turnCount >= 3 && game.turnCount % 3 === 0 && !game.orbs.some(o => o.type === 'gold')) {
-          spawnCenterOrb('gold');
-        }
-        if (game.turnCount >= 8 && game.turnCount % 8 === 0 && !game.orbs.some(o => o.type === 'pierce')) {
-          spawnCenterOrb('pierce');
+        // Replenish Mystery Power-Up Orbs on a 4 -> 3 -> 4 -> 3 turn cadence
+        if (game.turnCount >= game.nextOrbTurn) {
+          replenishMysteryOrbs();
+          game.nextOrbTurn += (game.orbCadenceIdx % 2 === 0 ? 3 : 4);
+          game.orbCadenceIdx++;
         }
         if (game.turnCount >= 2 && game.turnCount % 2 === 0) {
           spawnFloatingAsteroid();
@@ -564,7 +692,7 @@
         game.phase1ActionsLeft = (p.hp === 1 && myShips.length === 0) ? 2 : 1;
 
         const canSpawn = myShips.length < MAX_SHIPS_PER_TEAM && getOpenSpawnSlot(p) !== null;
-        const canFortify = myShips.some(s => s.shields < s.maxShields);
+        const canFortify = myShips.some(s => canFortifyShipInBuild(s, p));
 
         if (!canSpawn && !canFortify) {
           beginCommandPhase();
@@ -664,6 +792,10 @@
               .filter(s => s.shields < s.maxShields)
               .sort((a, b) => Math.hypot(b.x - p.bx, b.y - p.by) - Math.hypot(a.x - p.bx, a.y - p.by))[0];
 
+            const maxUpgradeTarget = isMaxFleetAllShielded(p)
+              ? myShips.slice().sort((a, b) => a.shields - b.shields)[0]
+              : null;
+
             if (level === 'easy') {
               if (slot && (myShips.length < 2 || Math.random() < 0.65)) {
                 spawnShipAt(p, slot);
@@ -671,6 +803,8 @@
                 fortifyShip(unshielded);
               } else if (slot) {
                 spawnShipAt(p, slot);
+              } else if (maxUpgradeTarget) {
+                fortifyShip(maxUpgradeTarget);
               } else {
                 beginCommandPhase();
               }
@@ -683,6 +817,8 @@
               fortifyShip(unshielded);
             } else if (slot) {
               spawnShipAt(p, slot);
+            } else if (maxUpgradeTarget) {
+              fortifyShip(maxUpgradeTarget);
             } else {
               beginCommandPhase();
             }
@@ -759,10 +895,9 @@
             return;
           }
 
-          // 3. Grab Orbs (Hard prioritizes pierce & gold orbs; Normal grabs nearby gold orbs)
+          // 3. Grab Mystery Power-Up Orbs
           if (game.orbs.length > 0) {
             const orbCandidates = game.orbs
-              .filter(o => o.type === 'pierce' ? !ready.pierce : ready.maxShields < 2)
               .map(o => ({ orb: o, dist: Math.hypot(o.x - ready.x, o.y - ready.y) }))
               .filter(item => item.dist <= reach * (level === 'hard' ? 1.35 : 1.08))
               .sort((a, b) => a.dist - b.dist);
@@ -780,7 +915,7 @@
           const moveJitter = level === 'hard' ? 0.04 : 0.1;
           const moveAng = Math.atan2(targetBase.by - ready.y, targetBase.bx - ready.x) + (Math.random() - 0.5) * moveJitter;
           launchShip(ready, moveAng, 0.96);
-        }, 520);
+        }, 850);
       }
 
       // =========================================================
@@ -790,7 +925,7 @@
         game.phase1ActionsLeft = Math.max(0, (game.phase1ActionsLeft || 1) - 1);
         const myShips = game.ships.filter(s => s.owner === player.id);
         const canSpawn = myShips.length < MAX_SHIPS_PER_TEAM && getOpenSpawnSlot(player) !== null;
-        const canFortify = myShips.some(s => s.shields < s.maxShields);
+        const canFortify = myShips.some(s => canFortifyShipInBuild(s, player));
         if (game.phase1ActionsLeft > 0 && (canSpawn || canFortify)) {
           announceCenter(`${player.name} Team`, player.color, '1. Build or Shield (1 Action Left)');
           if (player.isBot) maybeRunBotTurn();
@@ -813,6 +948,8 @@
           maxShields: 1,
           rangeBonus: 0,
           pierce: false,
+          tripleShot: false,
+          homing: false,
           acted: false
         });
         Sound.spawn();
@@ -821,11 +958,12 @@
       }
 
       function fortifyShip(ship) {
-        if (ship.shields >= ship.maxShields) return;
-        ship.shields = Math.min(ship.maxShields, ship.shields + 1);
+        const owner = game.players.find(p => p.id === ship.owner);
+        if (!canFortifyShipInBuild(ship, owner)) return;
+        ship.shields += 1;
+        ship.maxShields = Math.max(ship.maxShields, ship.shields);
         Sound.fortify();
         spawnParticles(ship.x, ship.y, ship.shields >= 2 ? '#FACC15' : '#38BDF8', 14);
-        const owner = game.players.find(p => p.id === ship.owner);
         if (owner) finishPhase1Action(owner);
       }
 
@@ -833,17 +971,30 @@
         return 2 + (Number(ship.shields) || 0) + (Number(ship.rangeBonus) || 0);
       }
 
+      function haptic(ms) {
+        try { if (navigator.vibrate) navigator.vibrate(ms); } catch (e) {}
+      }
+
       function launchShip(ship, angle, powerNorm) {
         const maxDist = maxBoxesForShip(ship) * GRID_SIZE;
-        const pwr = Math.max(0.2, powerNorm);
-        const speed = maxDist * 4.2 * pwr;
+        const pwr = Math.max(0.22, powerNorm);
+        const speed = maxDist * 5.2 * pwr;
         ship.vx = Math.cos(angle) * speed;
         ship.vy = Math.sin(angle) * speed;
         ship.angle = angle;
-        ship.thrustTimer = 0.42 * pwr + 0.14;
+        ship.thrustTimer = 0.36 * pwr + 0.12;
         ship.acted = true;
         game.armedShipId = null;
-        game.shake = Math.max(game.shake, 2.8 * pwr);
+        game.shake = Math.max(game.shake, 3.6 * pwr);
+        haptic(Math.round(10 + pwr * 12));
+        game.shockwaves.push({
+          x: ship.x,
+          y: ship.y,
+          r: ship.r * 0.8,
+          speed: 140 + pwr * 120,
+          color: '#38BDF8',
+          life: 0.45
+        });
 
         // Rear thruster kick-off burst
         const backAng = angle + Math.PI;
@@ -862,8 +1013,19 @@
         }
 
         Sound.launch();
-        game.phase = 'sim';
-        game.simTimer = 0;
+        afterLaunchOrFire(ship.owner);
+      }
+
+      function afterLaunchOrFire(ownerId) {
+        const p = currentPlayer();
+        const readyLeft = p && p.id === ownerId && game.ships.some(s => s.owner === ownerId && !s.acted);
+        if (readyLeft) {
+          game.phase = 'aim';
+          if (p.isBot) maybeRunBotTurn();
+        } else {
+          game.phase = 'sim';
+          game.simTimer = 0;
+        }
       }
 
       function fireDisk(ship, angle, powerNorm) {
@@ -871,40 +1033,88 @@
         const speed = maxDist * 6.0 * Math.max(0.25, powerNorm);
         const startDist = ship.r + game.diskR + 4;
         const isPierce = Boolean(ship.pierce);
+        const isTriple = Boolean(ship.tripleShot);
+        const isHoming = Boolean(ship.homing);
         ship.pierce = false;
+        ship.tripleShot = false;
+        ship.homing = false;
         game.stats.shots++;
-        game.disks.push({
-          owner: ship.owner,
-          x: ship.x + Math.cos(angle) * startDist,
-          y: ship.y + Math.sin(angle) * startDist,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          r: game.diskR,
-          pierce: isPierce,
-          bounces: 0
+        const shotAngles = isTriple ? [angle - 0.22, angle, angle + 0.22] : [angle];
+        shotAngles.forEach(a => {
+          game.disks.push({
+            owner: ship.owner,
+            x: ship.x + Math.cos(a) * startDist,
+            y: ship.y + Math.sin(a) * startDist,
+            vx: Math.cos(a) * speed,
+            vy: Math.sin(a) * speed,
+            r: game.diskR,
+            pierce: isPierce,
+            homing: isHoming,
+            bounces: 0
+          });
         });
         ship.angle = angle;
         ship.acted = true;
         game.armedShipId = null;
         Sound.shoot();
-        game.phase = 'sim';
-        game.simTimer = 0;
+        afterLaunchOrFire(ship.owner);
       }
 
       function spawnExplosion(x, y, color, big = false) {
+        const rayCount = big ? 14 : 10;
+        const rays = [];
+        for (let i = 0; i < rayCount; i++) {
+          rays.push({
+            ang: (Math.PI * 2 * i) / rayCount + (Math.random() - 0.5) * 0.35,
+            len: 0.75 + Math.random() * 0.65
+          });
+        }
         game.explosions.push({
           x,
           y,
-          r: big ? 12 : 8,
-          maxR: big ? 58 : 36,
+          r: big ? 14 : 10,
+          maxR: big ? 84 : 54,
           life: 1.0,
-          color: color || '#FB923C'
+          color: color || '#FB923C',
+          rays
         });
-        game.shake = Math.max(game.shake, big ? 13 : 7);
-        spawnParticles(x, y, '#FFFFFF', big ? 12 : 7);
-        spawnParticles(x, y, '#FDE047', big ? 14 : 9);
-        spawnParticles(x, y, '#FB923C', big ? 14 : 9);
-        if (color) spawnParticles(x, y, color, big ? 12 : 8);
+        game.shake = Math.max(game.shake, big ? 16 : 9);
+        spawnParticles(x, y, '#FFFFFF', big ? 16 : 10);
+        spawnParticles(x, y, '#FEF08A', big ? 18 : 12);
+        spawnParticles(x, y, '#FB923C', big ? 18 : 12);
+        spawnParticles(x, y, '#EF4444', big ? 12 : 7);
+        if (color) spawnParticles(x, y, color, big ? 16 : 10);
+      }
+
+      function spawnShipExplosion(victim, color) {
+        const shards = [];
+        for (let k = 0; k < 7; k++) {
+          const ang = (Math.PI * 2 * k) / 7 + (Math.random() - 0.5) * 0.4;
+          const spd = 75 + Math.random() * 145;
+          shards.push({
+            x: victim.x,
+            y: victim.y,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd,
+            rot: Math.random() * Math.PI * 2,
+            vrot: (Math.random() - 0.5) * 14,
+            size: victim.r * (0.28 + Math.random() * 0.24),
+            isTeam: k % 2 === 0
+          });
+        }
+        game.shipExplosions.push({
+          x: victim.x,
+          y: victim.y,
+          r: victim.r,
+          angle: victim.angle,
+          color: color || '#38BDF8',
+          time: 0,
+          dur: 0.66,
+          pop1: false,
+          pop2: false,
+          debrisSpawned: false,
+          shards
+        });
       }
 
       function spawnParticles(x, y, color, count = 12) {
@@ -925,11 +1135,11 @@
       // =========================================================
       // 6. PHYSICS SIMULATION
       // =========================================================
-      function updatePhysics(dt) {
+      function updatePhysics(rawDt) {
         const w = game.width;
         const h = game.height;
 
-        // Check 5-second hold on empty space for settings
+        // Check 5-second hold on empty space for settings (real-time)
         if (game.holdSettings) {
           const elapsed = performance.now() - game.holdSettings.startTime;
           if (elapsed >= HOLD_SETTINGS_MS) {
@@ -937,6 +1147,41 @@
             game.aim = null;
             document.getElementById('setup-modal').classList.remove('hidden');
           }
+        }
+
+        // Impact Bullet-Time Slow-Mo (triggers at the moment of impact)
+        let dt = rawDt;
+        if (game.bulletTime > 0) {
+          game.bulletTime = Math.max(0, game.bulletTime - rawDt);
+          dt = rawDt * 0.22;
+          if (game.bulletTime === 0) game.bulletTarget = null;
+        }
+
+        for (let i = game.shipExplosions.length - 1; i >= 0; i--) {
+          const se = game.shipExplosions[i];
+          se.time += dt;
+          if (se.time >= 0.14 && !se.pop1) {
+            se.pop1 = true;
+            spawnExplosion(se.x + (Math.random() - 0.5) * 14, se.y + (Math.random() - 0.5) * 14, se.color, false);
+          }
+          if (se.time >= 0.24 && !se.debrisSpawned) {
+            se.debrisSpawned = true;
+            spawnDebris(se.x, se.y, se.r, se.color);
+          }
+          if (se.time >= 0.30 && !se.pop2) {
+            se.pop2 = true;
+            spawnExplosion(se.x + (Math.random() - 0.5) * 18, se.y + (Math.random() - 0.5) * 18, '#FDE047', false);
+          }
+          if (se.time >= 0.12) {
+            se.shards.forEach(sh => {
+              sh.x += sh.vx * dt;
+              sh.y += sh.vy * dt;
+              sh.vx *= Math.pow(0.18, dt);
+              sh.vy *= Math.pow(0.18, dt);
+              sh.rot += sh.vrot * dt;
+            });
+          }
+          if (se.time >= se.dur) game.shipExplosions.splice(i, 1);
         }
 
         for (let i = game.particles.length - 1; i >= 0; i--) {
@@ -978,10 +1223,10 @@
           }
         }
 
-        if (game.phase !== 'sim') return;
-        game.simTimer += dt;
+        if (game.phase === 'gameover') return;
+        if (game.phase === 'sim') game.simTimer += dt;
 
-        const friction = Math.exp(-4.2 * dt);
+        const friction = Math.exp(-5.2 * dt);
         game.ships.forEach(s => {
           if (!Number.isFinite(s.vx)) s.vx = 0;
           if (!Number.isFinite(s.vy)) s.vy = 0;
@@ -991,7 +1236,7 @@
           s.vx *= friction;
           s.vy *= friction;
           const curSpeed = Math.hypot(s.vx, s.vy);
-          if (curSpeed < 8) { s.vx = 0; s.vy = 0; }
+          if (curSpeed < 14) { s.vx = 0; s.vy = 0; }
           else if (curSpeed > 75 && Math.random() < 0.75) {
             const backAng = s.angle + Math.PI;
             [-0.28, 0.28].forEach(yf => {
@@ -1014,24 +1259,35 @@
           if (s.y - s.r < 0) { s.y = s.r; if (Math.abs(s.vy) > 20) Sound.bounce(); s.vy = Math.abs(s.vy) * 0.95; }
           if (s.y + s.r > h) { s.y = h - s.r; if (Math.abs(s.vy) > 20) Sound.bounce(); s.vy = -Math.abs(s.vy) * 0.95; }
 
-          // Collect Orbs (Gold = +1 shield & max 2; Black Pierce = next shot ignores shields!)
+          // Collect Mystery Power-Up Orbs
           for (let oi = game.orbs.length - 1; oi >= 0; oi--) {
             const orb = game.orbs[oi];
             if (Math.hypot(s.x - orb.x, s.y - orb.y) <= s.r + orb.r) {
               game.stats.orbsCollected++;
-              if (orb.type === 'pierce') {
-                s.pierce = true;
-                spawnParticles(orb.x, orb.y, '#A855F7', 20);
-                Sound.charge();
-              } else {
-                s.maxShields = 2;
-                s.shields = Math.min(2, s.shields + 1);
-                spawnParticles(orb.x, orb.y, '#FACC15', 18);
-                Sound.upgrade();
-              }
+              grantRandomPowerUp(s, orb);
               game.orbs.splice(oi, 1);
             }
           }
+
+          // Bounce off solid ship debris
+          game.debris.forEach(deb => {
+            const dx = s.x - deb.x;
+            const dy = s.y - deb.y;
+            const dist = Math.hypot(dx, dy);
+            const minDist = deb.r + s.r;
+            if (dist > 0 && dist < minDist) {
+              const nx = dx / dist;
+              const ny = dy / dist;
+              s.x = deb.x + nx * minDist;
+              s.y = deb.y + ny * minDist;
+              const dot = s.vx * nx + s.vy * ny;
+              if (dot < 0) {
+                s.vx -= 1.85 * dot * nx;
+                s.vy -= 1.85 * dot * ny;
+                Sound.bounce();
+              }
+            }
+          });
 
           // Bounce off floating asteroids
           game.asteroids.forEach(ast => {
@@ -1114,6 +1370,41 @@
         const diskFriction = Math.exp(-6.0 * dt);
         for (let i = game.disks.length - 1; i >= 0; i--) {
           const d = game.disks[i];
+          if (d.homing) {
+            let bestTarget = null;
+            let bestDist = Infinity;
+            game.ships.forEach(s => {
+              if (s.owner !== d.owner) {
+                const dist = Math.hypot(s.x - d.x, s.y - d.y);
+                if (dist < bestDist) { bestDist = dist; bestTarget = { x: s.x, y: s.y }; }
+              }
+            });
+            if (!bestTarget) {
+              game.players.forEach(p => {
+                if (p.alive && p.id !== d.owner) {
+                  const dist = Math.hypot(p.bx - d.x, p.by - d.y);
+                  if (dist < bestDist) { bestDist = dist; bestTarget = { x: p.bx, y: p.by }; }
+                }
+              });
+            }
+            if (bestTarget) {
+              const spd = Math.hypot(d.vx, d.vy);
+              const curAng = Math.atan2(d.vy, d.vx);
+              const targetAng = Math.atan2(bestTarget.y - d.y, bestTarget.x - d.x);
+              const diff = Math.atan2(Math.sin(targetAng - curAng), Math.cos(targetAng - curAng));
+              const maxTurn = 3.0 * dt;
+              const newAng = curAng + Math.max(-maxTurn, Math.min(maxTurn, diff));
+              d.vx = Math.cos(newAng) * spd;
+              d.vy = Math.sin(newAng) * spd;
+            }
+          }
+          // Record plasma ribbon trail
+          if (!d.trail) d.trail = [];
+          d.trail.push({ x: d.x, y: d.y });
+          if (d.trail.length > 7) d.trail.shift();
+
+
+
           d.x += d.vx * dt;
           d.y += d.vy * dt;
           if (Math.random() < 0.65) {
@@ -1123,7 +1414,7 @@
               y: d.y - Math.sin(mang) * d.r * 1.2,
               vx: -Math.cos(mang) * 35 + (Math.random() - 0.5) * 28,
               vy: -Math.sin(mang) * 35 + (Math.random() - 0.5) * 28,
-              color: d.pierce ? '#C084FC' : (Math.random() < 0.5 ? '#FB923C' : '#FDE047'),
+              color: d.pierce ? '#C084FC' : (d.homing ? '#22D3EE' : (Math.random() < 0.5 ? '#FB923C' : '#FDE047')),
               r: 2 + Math.random() * 2,
               life: 0.65
             });
@@ -1144,6 +1435,23 @@
           }
 
           if (Math.hypot(d.vx, d.vy) < 12) {
+            game.disks.splice(i, 1);
+            continue;
+          }
+
+          // Laser plasma shot blows up derelict ship debris in 1 hit!
+          let hitDebris = false;
+          for (let di = game.debris.length - 1; di >= 0; di--) {
+            const deb = game.debris[di];
+            if (Math.hypot(d.x - deb.x, d.y - deb.y) <= deb.r + d.r) {
+              spawnExplosion(deb.x, deb.y, deb.color || '#FB923C', false);
+              Sound.destroy();
+              game.debris.splice(di, 1);
+              hitDebris = true;
+              break;
+            }
+          }
+          if (hitDebris) {
             game.disks.splice(i, 1);
             continue;
           }
@@ -1180,14 +1488,20 @@
               const hadTwo = victim.shields >= 2;
               victim.shields--;
               game.stats.shieldsBroken++;
+              game.bulletTime = 0.16;
+              game.bulletTarget = { x: victim.x, y: victim.y, r: victim.r };
               spawnExplosion(d.x, d.y, hadTwo ? '#FACC15' : '#38BDF8', false);
               Sound.shieldBreak();
               game.disks.splice(i, 1);
               continue;
             }
             const victimTeam = game.players.find(p => p.id === victim.owner);
+            const vColor = victimTeam ? victimTeam.color : '#38BDF8';
             game.stats.shipsDestroyed++;
-            spawnExplosion(victim.x, victim.y, victimTeam ? victimTeam.color : '#FFF', true);
+            game.bulletTime = 0.30;
+            game.bulletTarget = { x: victim.x, y: victim.y, r: victim.r };
+            spawnExplosion(victim.x, victim.y, vColor, true);
+            spawnShipExplosion(victim, vColor);
             game.ships.splice(hitShipIdx, 1);
             game.disks.splice(i, 1);
             Sound.destroy();
@@ -1263,11 +1577,21 @@
           if (hitBase) continue;
         }
 
+        const alivePlayers = game.players.filter(p => p.alive);
+        if (game.matchStarted && alivePlayers.length <= 1) {
+          game.ships.forEach(s => { s.vx = 0; s.vy = 0; });
+          game.disks = [];
+          advancePlayer();
+          return;
+        }
+
         const anyMoving = game.disks.length > 0 || game.ships.some(s => Math.hypot(s.vx, s.vy) > 0);
-        if (!anyMoving || game.simTimer > 4.5) {
+        if (game.phase === 'sim' && (!anyMoving || game.simTimer > 4.5)) {
           game.ships.forEach(s => { s.vx = 0; s.vy = 0; });
           game.disks = [];
           afterActionStep();
+        } else if (!anyMoving) {
+          game.ships.forEach(s => { s.vx = 0; s.vy = 0; });
         }
       }
 
@@ -1283,7 +1607,22 @@
         const w = game.width;
         const h = game.height;
 
-        ctx.fillStyle = '#070B19';
+        ctx.fillStyle = '#050814';
+        ctx.fillRect(0, 0, w, h);
+
+        // Cosmic Nebula Clouds
+        const neb1 = ctx.createRadialGradient(w * 0.25, h * 0.3, 10, w * 0.25, h * 0.3, Math.max(w, h) * 0.55);
+        neb1.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
+        neb1.addColorStop(0.5, 'rgba(99, 102, 241, 0.04)');
+        neb1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = neb1;
+        ctx.fillRect(0, 0, w, h);
+
+        const neb2 = ctx.createRadialGradient(w * 0.78, h * 0.72, 10, w * 0.78, h * 0.72, Math.max(w, h) * 0.5);
+        neb2.addColorStop(0, 'rgba(168, 85, 247, 0.08)');
+        neb2.addColorStop(0.5, 'rgba(236, 72, 153, 0.03)');
+        neb2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        ctx.fillStyle = neb2;
         ctx.fillRect(0, 0, w, h);
 
         ctx.save();
@@ -1291,7 +1630,8 @@
           ctx.translate((Math.random() - 0.5) * game.shake * 2, (Math.random() - 0.5) * game.shake * 2);
         }
 
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.06)';
+        // Subtle futuristic tactical grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
         ctx.lineWidth = 1;
         for (let gx = 0; gx < w; gx += GRID_SIZE) {
           ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
@@ -1300,54 +1640,70 @@
           ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
         }
 
-        game.stars.forEach(st => {
-          ctx.fillStyle = `rgba(255,255,255,${st.a})`;
+        // Twinkling multi-depth starfield
+        game.stars.forEach((st, idx) => {
+          const tw = 0.65 + 0.35 * Math.sin(timestamp * 0.0025 + idx * 1.7);
+          ctx.fillStyle = `rgba(255,255,255,${(st.a * tw).toFixed(3)})`;
           ctx.beginPath();
           ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
           ctx.fill();
         });
 
-        // Gold Light Orbs
+        // Mystery Power-Up Orbs
         game.orbs.forEach(orb => {
           const glow = 1 + Math.sin(timestamp * 0.006 + orb.pulse) * 0.2;
+          const hue = (timestamp * 0.09 + orb.pulse * 60) % 360;
           ctx.save();
           ctx.beginPath();
-          ctx.arc(orb.x, orb.y, orb.r * 1.9 * glow, 0, Math.PI * 2);
-          ctx.fillStyle = 'rgba(250, 204, 21, 0.22)';
+          ctx.arc(orb.x, orb.y, orb.r * 1.95 * glow, 0, Math.PI * 2);
+          ctx.fillStyle = `hsla(${hue}, 90%, 60%, 0.22)`;
           ctx.fill();
 
-          if (orb.type === 'pierce') {
-            ctx.beginPath();
-            ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
-            ctx.fillStyle = '#09090B';
-            ctx.shadowColor = '#A855F7';
-            ctx.shadowBlur = 18;
-            ctx.fill();
-            ctx.lineWidth = 2.5;
-            ctx.strokeStyle = '#C084FC';
-            ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
+          ctx.fillStyle = '#0F172A';
+          ctx.shadowColor = `hsl(${hue}, 95%, 65%)`;
+          ctx.shadowBlur = 18;
+          ctx.fill();
+          ctx.lineWidth = 2.5;
+          ctx.strokeStyle = `hsl(${hue}, 95%, 68%)`;
+          ctx.stroke();
 
-            ctx.beginPath();
-            ctx.arc(orb.x, orb.y, orb.r * 0.36, 0, Math.PI * 2);
-            ctx.fillStyle = '#F3E8FF';
-            ctx.fill();
-          } else {
-            ctx.beginPath();
-            ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
-            ctx.fillStyle = '#FACC15';
-            ctx.shadowColor = '#FDE047';
-            ctx.shadowBlur = 16;
-            ctx.fill();
-
-            ctx.beginPath();
-            ctx.arc(orb.x - 2, orb.y - 2, orb.r * 0.42, 0, Math.PI * 2);
-            ctx.fillStyle = '#FEF9C3';
-            ctx.fill();
-          }
+          ctx.shadowBlur = 0;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = 'bold 11px Fredoka, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('?', orb.x, orb.y + 0.5);
           ctx.restore();
         });
 
-        // Floating Asteroids
+        // Solid Ship Debris
+        game.debris.forEach(deb => {
+          ctx.save();
+          ctx.translate(deb.x, deb.y);
+          ctx.rotate(deb.rot);
+          ctx.beginPath();
+          deb.verts.forEach((v, idx) => idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+          ctx.closePath();
+          ctx.fillStyle = '#1E293B';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#64748B';
+          ctx.stroke();
+
+          // Charred team hull stripe
+          ctx.beginPath();
+          ctx.moveTo(-deb.r * 0.45, -deb.r * 0.15);
+          ctx.lineTo(deb.r * 0.45, deb.r * 0.15);
+          ctx.strokeStyle = deb.color;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = 3;
+          ctx.stroke();
+          ctx.restore();
+        });
+
+        // Floating 3D-Shaded Asteroids
         game.asteroids.forEach(ast => {
           ctx.save();
           ctx.translate(ast.x, ast.y);
@@ -1355,11 +1711,24 @@
           ctx.beginPath();
           ast.verts.forEach((v, idx) => idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
           ctx.closePath();
-          ctx.fillStyle = '#334155';
-          ctx.strokeStyle = '#94A3B8';
-          ctx.lineWidth = 2;
+          const aGrad = ctx.createRadialGradient(-ast.r * 0.3, -ast.r * 0.3, ast.r * 0.1, 0, 0, ast.r * 1.1);
+          aGrad.addColorStop(0, '#64748B');
+          aGrad.addColorStop(0.55, '#334155');
+          aGrad.addColorStop(1, '#0F172A');
+          ctx.fillStyle = aGrad;
           ctx.fill();
+          ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+          ctx.lineWidth = 1.6;
           ctx.stroke();
+
+          // Crater details
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+          ctx.beginPath();
+          ctx.arc(-ast.r * 0.22, ast.r * 0.15, ast.r * 0.24, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.beginPath();
+          ctx.arc(ast.r * 0.26, -ast.r * 0.2, ast.r * 0.16, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
         });
 
@@ -1385,70 +1754,121 @@
           const isPhase2 = isTurn && game.turnPhase === 'command';
           const pulse = 0.5 + 0.5 * Math.sin(timestamp * 0.008);
 
-          // Base Shield Line (solid when up, dashed when broken)
+          // Translucent Glowy Energy Base Shield
           ctx.save();
-          ctx.beginPath();
-          ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
-          ctx.strokeStyle = p.color;
           if (p.shieldUp) {
-            ctx.globalAlpha = isTurn ? 0.95 : 0.65;
-            ctx.lineWidth = isTurn ? 4.2 : 3;
+            // See-through glowing energy dome
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const shGrad = ctx.createRadialGradient(p.bx, p.by, p.baseR * 0.85, p.bx, p.by, p.shieldR);
+            shGrad.addColorStop(0, 'rgba(0, 0, 0, 0)');
+            shGrad.addColorStop(0.65, p.color + '14');
+            shGrad.addColorStop(0.92, p.color + '38');
+            shGrad.addColorStop(1, p.color + '55');
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
+            ctx.arc(p.bx, p.by, p.baseR, p.endAngle, p.startAngle, true);
+            ctx.closePath();
+            ctx.fillStyle = shGrad;
+            ctx.fill();
+            ctx.restore();
+
+            // Outer glowing plasma rim + inner bright filament
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
+            ctx.strokeStyle = p.color;
+            ctx.globalAlpha = isTurn ? 0.95 : 0.72;
+            ctx.lineWidth = isTurn ? 4.4 : 3.2;
             ctx.shadowColor = p.glow;
-            ctx.shadowBlur = isPhase2 ? 14 : 6;
-            ctx.setLineDash([]);
+            ctx.shadowBlur = isPhase2 ? 20 : 12;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.globalAlpha = isTurn ? 0.55 : 0.32;
+            ctx.lineWidth = 1.2;
+            ctx.shadowBlur = 0;
+            ctx.stroke();
           } else {
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
+            ctx.strokeStyle = p.color;
             ctx.globalAlpha = isTurn ? 0.55 : 0.28;
-            ctx.lineWidth = 2.5;
+            ctx.lineWidth = 2.2;
             ctx.setLineDash([8, 6]);
+            ctx.stroke();
           }
-          ctx.stroke();
           ctx.restore();
 
-          // Semicircle Armored Space Citadel Base
+          // Metallic Textured Semicircle Citadel Base
           ctx.save();
           ctx.beginPath();
           ctx.arc(p.bx, p.by, p.baseR, p.startAngle, p.endAngle);
           ctx.closePath();
           ctx.clip();
 
-          // Metallic hull plating gradient + team color armor trim
-          const bGrad = ctx.createRadialGradient(p.bx, p.by, p.baseR * 0.12, p.bx, p.by, p.baseR);
-          bGrad.addColorStop(0, '#1E293B');
-          bGrad.addColorStop(0.45, '#475569');
-          bGrad.addColorStop(0.82, '#94A3B8');
-          bGrad.addColorStop(1, '#334155');
+          // Brushed titanium-steel radial + specular metallic sheen
+          const bGrad = ctx.createRadialGradient(p.bx, p.by, p.baseR * 0.1, p.bx, p.by, p.baseR);
+          bGrad.addColorStop(0, '#0F172A');
+          bGrad.addColorStop(0.35, '#334155');
+          bGrad.addColorStop(0.68, '#64748B');
+          bGrad.addColorStop(0.9, '#94A3B8');
+          bGrad.addColorStop(1, '#1E293B');
           ctx.fillStyle = bGrad;
           ctx.fillRect(p.bx - p.baseR, p.by - p.baseR, p.baseR * 2, p.baseR * 2);
 
-          // Team-colored outer armor band
+          // Diagonal metallic specular highlight
+          const sheen = ctx.createLinearGradient(p.bx - p.baseR, p.by - p.baseR, p.bx + p.baseR, p.by + p.baseR);
+          sheen.addColorStop(0, 'rgba(255,255,255,0.16)');
+          sheen.addColorStop(0.45, 'rgba(255,255,255,0.02)');
+          sheen.addColorStop(0.55, 'rgba(255,255,255,0.12)');
+          sheen.addColorStop(1, 'rgba(0,0,0,0.22)');
+          ctx.fillStyle = sheen;
+          ctx.fillRect(p.bx - p.baseR, p.by - p.baseR, p.baseR * 2, p.baseR * 2);
+
+          // Anodized team-colored outer armor band
           ctx.beginPath();
-          ctx.arc(p.bx, p.by, p.baseR * 0.88, p.startAngle, p.endAngle);
+          ctx.arc(p.bx, p.by, p.baseR * 0.87, p.startAngle, p.endAngle);
           ctx.strokeStyle = p.color;
-          ctx.globalAlpha = 0.55;
-          ctx.lineWidth = p.baseR * 0.16;
+          ctx.globalAlpha = 0.65;
+          ctx.lineWidth = p.baseR * 0.15;
           ctx.stroke();
           ctx.globalAlpha = 1;
 
-          // Concentric panel seams & radial structural struts
-          [0.42, 0.72].forEach(frac => {
+          // Concentric armored bulkhead seams + highlight bevels
+          [0.38, 0.64, 0.78].forEach(frac => {
             ctx.beginPath();
             ctx.arc(p.bx, p.by, p.baseR * frac, p.startAngle, p.endAngle);
-            ctx.strokeStyle = 'rgba(15, 23, 42, 0.75)';
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.78)';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.baseR * frac + 1.2, p.startAngle, p.endAngle);
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.18)';
+            ctx.lineWidth = 0.9;
             ctx.stroke();
           });
+
           const span = p.endAngle - p.startAngle;
           for (let rIdx = 1; rIdx <= 5; rIdx++) {
             const ang = p.startAngle + (span * rIdx) / 6;
             ctx.beginPath();
             ctx.moveTo(p.bx + Math.cos(ang) * p.baseR * 0.22, p.by + Math.sin(ang) * p.baseR * 0.22);
             ctx.lineTo(p.bx + Math.cos(ang) * p.baseR * 0.96, p.by + Math.sin(ang) * p.baseR * 0.96);
-            ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+            ctx.lineWidth = 1.8;
             ctx.stroke();
+            // Metallic rivets on plates
+            [0.5, 0.72].forEach(rf => {
+              ctx.fillStyle = 'rgba(226, 232, 240, 0.45)';
+              ctx.beginPath();
+              ctx.arc(p.bx + Math.cos(ang + 0.08) * p.baseR * rf, p.by + Math.sin(ang + 0.08) * p.baseR * rf, 1.3, 0, Math.PI * 2);
+              ctx.fill();
+            });
           }
 
-          // Twin defense turrets on the station rim
+          // Smoothly contoured twin plasma defense turrets
           [0.25, 0.75].forEach(tFrac => {
             const tang = p.startAngle + span * tFrac;
             const tx = p.bx + Math.cos(tang) * p.baseR * 0.76;
@@ -1456,29 +1876,33 @@
             ctx.save();
             ctx.translate(tx, ty);
             ctx.rotate(tang);
-            ctx.fillStyle = '#1E293B';
+            const tGrad = ctx.createRadialGradient(-2, -2, 1, 0, 0, p.baseR * 0.09);
+            tGrad.addColorStop(0, '#CBD5E1');
+            tGrad.addColorStop(1, '#1E293B');
+            ctx.fillStyle = tGrad;
             ctx.beginPath();
-            ctx.arc(0, 0, p.baseR * 0.08, 0, Math.PI * 2);
+            ctx.arc(0, 0, p.baseR * 0.085, 0, Math.PI * 2);
             ctx.fill();
-            ctx.strokeStyle = '#CBD5E1';
-            ctx.lineWidth = 1.6;
+            ctx.strokeStyle = '#E2E8F0';
+            ctx.lineWidth = 1.5;
+            ctx.lineCap = 'round';
             ctx.beginPath();
-            ctx.moveTo(0, -2); ctx.lineTo(p.baseR * 0.13, -2);
-            ctx.moveTo(0, 2); ctx.lineTo(p.baseR * 0.13, 2);
+            ctx.moveTo(2, -2); ctx.lineTo(p.baseR * 0.13, -2);
+            ctx.moveTo(2, 2); ctx.lineTo(p.baseR * 0.13, 2);
             ctx.stroke();
             ctx.restore();
           });
 
-          // Central glowing reactor core at base origin
+          // Central glowing reactor core
           ctx.beginPath();
           ctx.arc(p.bx, p.by, p.baseR * 0.24, 0, Math.PI * 2);
-          ctx.fillStyle = '#0F172A';
+          ctx.fillStyle = '#090D16';
           ctx.fill();
           ctx.beginPath();
           ctx.arc(p.bx, p.by, p.baseR * 0.16, 0, Math.PI * 2);
           ctx.fillStyle = '#38BDF8';
           ctx.shadowColor = '#38BDF8';
-          ctx.shadowBlur = 12;
+          ctx.shadowBlur = 14;
           ctx.fill();
           ctx.shadowBlur = 0;
           ctx.restore();
@@ -1542,42 +1966,149 @@
           ctx.restore();
         });
 
+        // Tactile Elastic Slingshot Band (pullback-only, tension color & anchor orb)
+        if (game.aim && !game.aim.buildOnly) {
+          const { ship, cx, cy, isShoot } = game.aim;
+          const dx = ship.x - cx;
+          const dy = ship.y - cy;
+          const pullDist = Math.min(115, Math.hypot(dx, dy));
+          if (pullDist > 8) {
+            const ang = Math.atan2(dy, dx);
+            const pwr = pullDist / 115;
+            const tailX = ship.x - Math.cos(ang) * pullDist;
+            const tailY = ship.y - Math.sin(ang) * pullDist;
+            const bandColor = isShoot
+              ? (pwr > 0.82 ? '#FB7185' : '#FDE047')
+              : (pwr > 0.82 ? '#F59E0B' : '#38BDF8');
+
+            ctx.save();
+            // Outer glow
+            ctx.shadowColor = bandColor;
+            ctx.shadowBlur = 12 + pwr * 10;
+
+            // Dual elastic tension bands from ship flanks to pulled anchor
+            const perpX = -Math.sin(ang) * (ship.r * 0.55);
+            const perpY = Math.cos(ang) * (ship.r * 0.55);
+            ctx.strokeStyle = bandColor;
+            ctx.lineWidth = 2.2 + pwr * 1.4;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(ship.x + perpX, ship.y + perpY);
+            ctx.lineTo(tailX, tailY);
+            ctx.moveTo(ship.x - perpX, ship.y - perpY);
+            ctx.lineTo(tailX, tailY);
+            ctx.stroke();
+
+            // Center tension spine
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.globalAlpha = 0.55 + pwr * 0.35;
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(ship.x, ship.y);
+            ctx.lineTo(tailX, tailY);
+            ctx.stroke();
+
+            // Pulled anchor grip orb
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = bandColor;
+            ctx.beginPath();
+            ctx.arc(tailX, tailY, 5 + pwr * 3.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.beginPath();
+            ctx.arc(tailX, tailY, 2.4, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+        }
+
         // Armored Carrier Ships (Circular Sci-Fi Gunships)
         game.ships.forEach(s => {
           const owner = game.players.find(p => p.id === s.owner);
           if (!owner) return;
           const isTurnOwner = cur && cur.id === s.owner && game.phase === 'aim';
           const isReady = isTurnOwner && game.turnPhase === 'command' && !s.acted;
-          const isFortifiable = isTurnOwner && game.turnPhase === 'build' && s.shields < s.maxShields;
+          const isExhausted = isTurnOwner && game.turnPhase === 'command' && s.acted;
+          const isFortifiable = isTurnOwner && game.turnPhase === 'build' && canFortifyShipInBuild(s, owner);
           const isArmed = game.armedShipId === s.id;
 
-          ctx.save();
-          ctx.translate(s.x, s.y);
-
-          if (isTurnOwner && game.turnPhase === 'command' && s.acted) {
-            ctx.globalAlpha = 0.72;
+          let drawX = s.x;
+          let drawY = s.y;
+          let drawAngle = s.angle;
+          if (game.aim && !game.aim.buildOnly && game.aim.ship === s && game.aim.moved) {
+            const adx = s.x - game.aim.cx;
+            const ady = s.y - game.aim.cy;
+            const apull = Math.min(115, Math.hypot(adx, ady));
+            if (apull > 10) {
+              drawAngle = Math.atan2(ady, adx);
+              const recoil = (apull / 115) * 6;
+              drawX -= Math.cos(drawAngle) * recoil;
+              drawY -= Math.sin(drawAngle) * recoil;
+            }
           }
 
-          // Shield 1 (Cyan) & Shield 2 (Gold)
-          if (s.shields >= 1) {
+          ctx.save();
+          ctx.translate(drawX, drawY);
+
+          if (isExhausted) {
+            ctx.globalAlpha = 0.36;
+          }
+
+          // Translucent Glowy Forcefield Shields (see-through domes!)
+          const shieldColors = ['#38BDF8', '#FACC15', '#34D399', '#C084FC', '#FB7185'];
+          for (let lv = 1; lv <= s.shields; lv++) {
+            const sc = shieldColors[(lv - 1) % shieldColors.length];
+            const sr = s.r + lv * 5.2;
             ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const sg = ctx.createRadialGradient(0, 0, sr * 0.35, 0, 0, sr);
+            sg.addColorStop(0, 'rgba(0,0,0,0)');
+            sg.addColorStop(0.65, sc + '18');
+            sg.addColorStop(1, sc + '48');
             ctx.beginPath();
-            ctx.arc(0, 0, s.r + 5, 0, Math.PI * 2);
-            ctx.strokeStyle = '#38BDF8';
-            ctx.shadowColor = '#38BDF8';
-            ctx.shadowBlur = 10;
-            ctx.lineWidth = 2.8;
+            ctx.arc(0, 0, sr, 0, Math.PI * 2);
+            ctx.fillStyle = sg;
+            ctx.fill();
+
+            ctx.beginPath();
+            ctx.arc(0, 0, sr, 0, Math.PI * 2);
+            ctx.strokeStyle = sc;
+            ctx.shadowColor = sc;
+            ctx.shadowBlur = 14 + Math.min(8, lv * 2);
+            ctx.lineWidth = 2.2;
+            ctx.stroke();
+
+            // Subtle energy shimmer arc
+            const shimmerAng = timestamp * 0.003 * (lv % 2 === 0 ? -1 : 1) + lv;
+            ctx.beginPath();
+            ctx.arc(0, 0, sr, shimmerAng, shimmerAng + Math.PI * 0.55);
+            ctx.strokeStyle = '#FFFFFF';
+            ctx.globalAlpha *= 0.45;
+            ctx.lineWidth = 1.2;
             ctx.stroke();
             ctx.restore();
           }
-          if (s.shields >= 2) {
+          if (s.tripleShot) {
             ctx.save();
             ctx.beginPath();
-            ctx.arc(0, 0, s.r + 10, 0, Math.PI * 2);
-            ctx.strokeStyle = '#FACC15';
-            ctx.shadowColor = '#FDE047';
-            ctx.shadowBlur = 14;
-            ctx.lineWidth = 2.8;
+            ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
+            ctx.strokeStyle = '#FB923C';
+            ctx.shadowColor = '#F97316';
+            ctx.shadowBlur = 12;
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([4, 4]);
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (s.homing) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
+            ctx.strokeStyle = '#22D3EE';
+            ctx.shadowColor = '#06B6D4';
+            ctx.shadowBlur = 12;
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([6, 3]);
             ctx.stroke();
             ctx.restore();
           }
@@ -1609,251 +2140,378 @@
             ctx.stroke();
             ctx.restore();
           } else if (isReady || isFortifiable) {
+            const readyAlpha = isFortifiable ? 0.6 : (0.55 + 0.25 * Math.sin(timestamp * 0.008));
+            ctx.save();
             ctx.beginPath();
             ctx.arc(0, 0, s.r + 5 + s.shields * 5, 0, Math.PI * 2);
-            ctx.strokeStyle = isFortifiable ? 'rgba(56, 189, 248, 0.55)' : 'rgba(255,255,255,0.45)';
-            ctx.lineWidth = 2;
+            ctx.strokeStyle = isFortifiable ? `rgba(56, 189, 248, ${readyAlpha})` : `rgba(255, 255, 255, ${readyAlpha})`;
+            ctx.shadowColor = isFortifiable ? '#38BDF8' : '#FFFFFF';
+            ctx.shadowBlur = 8;
+            ctx.lineWidth = 2.2;
             ctx.setLineDash(isFortifiable ? [4, 4] : []);
             ctx.stroke();
             ctx.setLineDash([]);
+            ctx.restore();
           }
 
-          ctx.rotate(s.angle);
+          ctx.rotate(drawAngle);
           const r = s.r;
 
-          // 1. Metallic circular hull base
-          const hGrad = ctx.createRadialGradient(-r * 0.2, -r * 0.2, r * 0.1, 0, 0, r);
-          hGrad.addColorStop(0, '#E2E8F0');
-          hGrad.addColorStop(0.55, '#94A3B8');
-          hGrad.addColorStop(1, '#334155');
+          // 1. Brushed Metallic Titanium Hull Base (smooth beveled sheen)
+          const hGrad = ctx.createRadialGradient(-r * 0.25, -r * 0.25, r * 0.08, 0, 0, r);
+          hGrad.addColorStop(0, '#94A3B8');
+          hGrad.addColorStop(0.45, '#475569');
+          hGrad.addColorStop(0.82, '#1E293B');
+          hGrad.addColorStop(1, '#0F172A');
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
           ctx.fillStyle = hGrad;
           ctx.fill();
 
-          // Team color armor trim arc
+          // Concentric brushed-metal panel seam & specular sheen
+          ctx.save();
           ctx.beginPath();
-          ctx.arc(0, 0, r * 0.88, 0, Math.PI * 2);
-          ctx.strokeStyle = owner.color;
-          ctx.globalAlpha *= 0.85;
-          ctx.lineWidth = r * 0.18;
-          ctx.stroke();
-          ctx.globalAlpha = (isTurnOwner && game.turnPhase === 'command' && s.acted) ? 0.72 : 1;
-
-          // 2. Side hangar bays (top & bottom)
-          ctx.fillStyle = '#0F172A';
-          ctx.fillRect(-r * 0.3, -r * 0.72, r * 0.58, r * 0.34);
-          ctx.fillRect(-r * 0.3, r * 0.38, r * 0.58, r * 0.34);
-          ctx.fillStyle = '#38BDF8';
-          ctx.fillRect(-r * 0.18, -r * 0.66, r * 0.08, r * 0.22);
-          ctx.fillRect(-r * 0.18, r * 0.44, r * 0.08, r * 0.22);
-
-          // 3. Radial structural ribs
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.6)';
+          ctx.arc(0, 0, r * 0.72, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
           ctx.lineWidth = 1.2;
-          for (let a = 0; a < 4; a++) {
-            const ang = (Math.PI / 4) + (a * Math.PI) / 2;
-            ctx.beginPath();
-            ctx.moveTo(Math.cos(ang) * r * 0.32, Math.sin(ang) * r * 0.32);
-            ctx.lineTo(Math.cos(ang) * r * 0.92, Math.sin(ang) * r * 0.92);
-            ctx.stroke();
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.75, -Math.PI * 0.85, -Math.PI * 0.15);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.restore();
 
-            // Tiny diagonal twin-barrel turrets
-            const tx = Math.cos(ang) * r * 0.66;
-            const ty = Math.sin(ang) * r * 0.66;
-            ctx.fillStyle = '#1E293B';
+          // Smooth Curved Team-Colored Anodized Wing Cowlings (non-blocky)
+          [-1, 1].forEach(side => {
+            ctx.save();
             ctx.beginPath();
-            ctx.arc(tx, ty, r * 0.11, 0, Math.PI * 2);
+            ctx.moveTo(r * 0.58, side * r * 0.2);
+            ctx.quadraticCurveTo(r * 0.15, side * r * 0.92, -r * 0.68, side * r * 0.58);
+            ctx.quadraticCurveTo(-r * 0.35, side * r * 0.28, -r * 0.2, side * r * 0.18);
+            ctx.closePath();
+            ctx.fillStyle = owner.color;
+            ctx.globalAlpha *= (isExhausted ? 0.45 : 0.88);
             ctx.fill();
-          }
+            ctx.lineWidth = 1.1;
+            ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+            ctx.stroke();
+            ctx.restore();
+          });
 
-          // 4. Rear glowing thrusters (-x) + live kick-off flames when moving
+          // Glowing team-colored energy conduits
+          ctx.save();
+          ctx.strokeStyle = isExhausted ? '#475569' : owner.color;
+          ctx.lineWidth = 1.4;
+          if (!isExhausted) {
+            ctx.shadowColor = owner.color;
+            ctx.shadowBlur = 6;
+          }
+          [-1, 1].forEach(side => {
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.quadraticCurveTo(r * 0.28, side * r * 0.42, r * 0.72, side * r * 0.34);
+            ctx.stroke();
+          });
+          ctx.restore();
+
+          // 2. Smooth Contoured Forward Plasma Emitters (+x)
+          [-0.35, 0.35].forEach(yf => {
+            ctx.beginPath();
+            ctx.roundRect(r * 0.44, r * yf - r * 0.075, r * 0.44, r * 0.15, r * 0.075);
+            ctx.fillStyle = '#334155';
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(226, 232, 240, 0.3)';
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(r * 0.84, r * yf, r * 0.055, 0, Math.PI * 2);
+            ctx.fillStyle = isExhausted ? '#475569' : owner.color;
+            ctx.fill();
+          });
+
+          // 3. Rounded Rear Plasma Nacelles (-x) + live kick-off flames
           const moveSpd = Math.hypot(s.vx, s.vy);
           const thrustPower = Math.min(1, Math.max(s.thrustTimer > 0 ? 0.75 : 0, moveSpd / 280));
-          [-0.28, 0.28].forEach(yf => {
+          [-0.29, 0.29].forEach(yf => {
             if (thrustPower > 0.08) {
-              const flameLen = r * (0.45 + thrustPower * 0.95) * (0.8 + Math.random() * 0.45);
+              const flameLen = r * (0.5 + thrustPower * 1.0) * (0.8 + Math.random() * 0.45);
               ctx.save();
               ctx.beginPath();
-              ctx.moveTo(-r * 0.92, r * yf - r * 0.11);
-              ctx.lineTo(-r * 0.92 - flameLen, r * yf);
-              ctx.lineTo(-r * 0.92, r * yf + r * 0.11);
+              ctx.moveTo(-r * 0.88, r * yf - r * 0.11);
+              ctx.lineTo(-r * 0.88 - flameLen, r * yf);
+              ctx.lineTo(-r * 0.88, r * yf + r * 0.11);
               ctx.closePath();
-              ctx.fillStyle = '#38BDF8';
-              ctx.shadowColor = '#7DD3FC';
-              ctx.shadowBlur = 12;
+              ctx.fillStyle = owner.color;
+              ctx.shadowColor = owner.color;
+              ctx.shadowBlur = 14;
               ctx.fill();
 
               ctx.beginPath();
-              ctx.moveTo(-r * 0.92, r * yf - r * 0.05);
-              ctx.lineTo(-r * 0.92 - flameLen * 0.58, r * yf);
-              ctx.lineTo(-r * 0.92, r * yf + r * 0.05);
+              ctx.moveTo(-r * 0.86, r * yf - r * 0.05);
+              ctx.lineTo(-r * 0.86 - flameLen * 0.58, r * yf);
+              ctx.lineTo(-r * 0.86, r * yf + r * 0.05);
               ctx.closePath();
               ctx.fillStyle = '#FFFFFF';
               ctx.fill();
               ctx.restore();
             }
+            ctx.beginPath();
+            ctx.roundRect(-r * 0.92, r * yf - r * 0.11, r * 0.34, r * 0.22, r * 0.09);
             ctx.fillStyle = '#1E293B';
-            ctx.fillRect(-r * 0.92, r * yf - r * 0.12, r * 0.34, r * 0.24);
-            ctx.fillStyle = '#38BDF8';
-            ctx.fillRect(-r * 0.95, r * yf - r * 0.07, r * 0.12, r * 0.14);
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(203, 213, 225, 0.35)';
+            ctx.lineWidth = 0.8;
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(-r * 0.9, r * yf, r * 0.07, 0, Math.PI * 2);
+            ctx.fillStyle = isExhausted ? '#475569' : owner.color;
+            ctx.fill();
           });
 
-          // 5. Forward armored bridge (+x nose)
+          // 4. Sculpted Metallic Nose Cone (+x)
+          const noseGrad = ctx.createLinearGradient(r * 0.2, -r * 0.26, r * 0.98, r * 0.26);
+          noseGrad.addColorStop(0, '#94A3B8');
+          noseGrad.addColorStop(0.5, '#F1F5F9');
+          noseGrad.addColorStop(1, '#64748B');
           ctx.beginPath();
-          ctx.moveTo(r * 0.94, 0);
-          ctx.lineTo(r * 0.34, -r * 0.28);
-          ctx.lineTo(r * 0.24, 0);
-          ctx.lineTo(r * 0.34, r * 0.28);
+          ctx.moveTo(r * 0.98, 0);
+          ctx.quadraticCurveTo(r * 0.58, -r * 0.28, r * 0.24, -r * 0.22);
+          ctx.quadraticCurveTo(r * 0.16, 0, r * 0.24, r * 0.22);
+          ctx.quadraticCurveTo(r * 0.58, r * 0.28, r * 0.98, 0);
           ctx.closePath();
-          ctx.fillStyle = '#CBD5E1';
+          ctx.fillStyle = noseGrad;
           ctx.fill();
-          ctx.strokeStyle = '#0F172A';
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = 'rgba(15, 23, 42, 0.7)';
+          ctx.lineWidth = 1.1;
           ctx.stroke();
-          // Glowing bridge visor
-          ctx.fillStyle = '#38BDF8';
+
+          // Team-colored glowing bridge visor
+          ctx.save();
+          ctx.fillStyle = isExhausted ? '#475569' : owner.color;
+          if (!isExhausted) {
+            ctx.shadowColor = owner.color;
+            ctx.shadowBlur = 8;
+          }
           ctx.beginPath();
-          ctx.arc(r * 0.56, 0, r * 0.1, 0, Math.PI * 2);
+          ctx.ellipse(r * 0.54, 0, r * 0.14, r * 0.08, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          // 5. Central spinning high-tech reactor core
+          ctx.beginPath();
+          ctx.arc(0, 0, r * 0.34, 0, Math.PI * 2);
+          ctx.fillStyle = '#090D16';
           ctx.fill();
 
-          // 6. Central swirling reactor core
+          ctx.save();
+          ctx.rotate(isExhausted ? 0 : timestamp * 0.004);
+          ctx.strokeStyle = isExhausted ? '#475569' : owner.color;
+          ctx.lineWidth = 2;
+          ctx.setLineDash([r * 0.18, r * 0.12]);
           ctx.beginPath();
-          ctx.arc(0, 0, r * 0.32, 0, Math.PI * 2);
-          ctx.fillStyle = '#0F172A';
-          ctx.fill();
-          ctx.beginPath();
-          ctx.arc(0, 0, r * 0.24, 0, Math.PI * 2);
-          ctx.strokeStyle = '#FB923C';
-          ctx.lineWidth = 1.8;
+          ctx.arc(0, 0, r * 0.25, 0, Math.PI * 2);
           ctx.stroke();
+          ctx.restore();
+
           ctx.beginPath();
-          ctx.arc(0, 0, r * 0.15, 0, Math.PI * 2);
-          ctx.fillStyle = s.pierce ? '#C084FC' : '#7DD3FC';
+          ctx.arc(0, 0, r * 0.14, 0, Math.PI * 2);
+          ctx.fillStyle = isExhausted ? '#334155' : (s.pierce ? '#C084FC' : '#FFFFFF');
           ctx.fill();
 
-          // Outer hull crisp outline
+          if (isExhausted) {
+            ctx.beginPath();
+            ctx.arc(0, 0, r, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(8, 12, 24, 0.42)';
+            ctx.fill();
+          }
+
+          // Crisp Team-Colored Outer Hull Ring
+          ctx.save();
           ctx.beginPath();
           ctx.arc(0, 0, r, 0, Math.PI * 2);
-          ctx.lineWidth = 2.2;
-          ctx.strokeStyle = isArmed ? '#FDE047' : '#FFFFFF';
+          ctx.lineWidth = isArmed ? 2.8 : 2.5;
+          ctx.strokeStyle = isArmed ? '#FDE047' : (isExhausted ? '#64748B' : owner.color);
+          if (!isExhausted) {
+            ctx.shadowColor = isArmed ? '#FDE047' : owner.color;
+            ctx.shadowBlur = 8;
+          }
           ctx.stroke();
+          ctx.restore();
 
           ctx.restore();
         });
 
-        // Missiles (rotated along flight vector with fins & rocket exhaust)
+        // Ship Exploding Animations (reactor overload -> shattering hull shards)
+        game.shipExplosions.forEach(se => {
+          ctx.save();
+          if (se.time < 0.18) {
+            // Stage 1: Reactor overload white-hot flare & plasma fissures
+            const p = se.time / 0.18;
+            ctx.translate(se.x, se.y);
+            ctx.rotate(se.angle);
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.globalAlpha = 1 - p * 0.25;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.shadowColor = se.color;
+            ctx.shadowBlur = 24;
+            ctx.beginPath();
+            ctx.arc(0, 0, se.r * (1 + p * 0.45), 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.strokeStyle = se.color;
+            ctx.lineWidth = 2.5;
+            for (let f = 0; f < 5; f++) {
+              const fa = (Math.PI * 2 * f) / 5 + 0.3;
+              ctx.beginPath();
+              ctx.moveTo(0, 0);
+              ctx.lineTo(Math.cos(fa) * se.r * (1.2 + p * 0.8), Math.sin(fa) * se.r * (1.2 + p * 0.8));
+              ctx.stroke();
+            }
+          } else {
+            // Stage 2: Flying spinning hull shards
+            const fade = Math.max(0, 1 - (se.time - 0.18) / (se.dur - 0.18));
+            ctx.globalAlpha = fade;
+            se.shards.forEach(sh => {
+              ctx.save();
+              ctx.translate(sh.x, sh.y);
+              ctx.rotate(sh.rot);
+              ctx.fillStyle = sh.isTeam ? se.color : '#64748B';
+              ctx.strokeStyle = '#FFFFFF';
+              ctx.lineWidth = 1;
+              ctx.beginPath();
+              ctx.moveTo(-sh.size, -sh.size * 0.5);
+              ctx.lineTo(sh.size, 0);
+              ctx.lineTo(-sh.size * 0.4, sh.size * 0.7);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            });
+          }
+          ctx.restore();
+        });
+
+        // Laser Plasma Shots (glowing energy bolts with ribbon trail & white-hot core)
         game.disks.forEach(d => {
+          if (d.trail && d.trail.length > 1) {
+            const owner = game.players.find(p => p.id === d.owner);
+            const tColor = d.pierce ? '#C084FC' : (d.homing ? '#22D3EE' : (owner ? owner.color : '#38BDF8'));
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (let ti = 1; ti < d.trail.length; ti++) {
+              const frac = ti / d.trail.length;
+              ctx.strokeStyle = tColor;
+              ctx.globalAlpha = frac * 0.42;
+              ctx.lineWidth = d.r * 1.1 * frac;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(d.trail[ti - 1].x, d.trail[ti - 1].y);
+              ctx.lineTo(d.trail[ti].x, d.trail[ti].y);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
           const owner = game.players.find(p => p.id === d.owner);
           const ang = Math.atan2(d.vy, d.vx);
           const mr = d.r;
-          const flicker = 0.8 + Math.random() * 0.55;
+          const boltColor = d.pierce ? '#C084FC' : (d.homing ? '#22D3EE' : (owner ? owner.color : '#38BDF8'));
+          const flicker = 0.88 + Math.random() * 0.28;
           ctx.save();
           ctx.translate(d.x, d.y);
           ctx.rotate(ang);
+          ctx.globalCompositeOperation = 'lighter';
 
-          // Rocket exhaust flame
+          // Outer plasma energy aura + tapered tail
+          const pGrad = ctx.createLinearGradient(-mr * 3.0 * flicker, 0, mr * 1.6, 0);
+          pGrad.addColorStop(0, 'rgba(0,0,0,0)');
+          pGrad.addColorStop(0.45, boltColor + 'AA');
+          pGrad.addColorStop(1, boltColor);
+          ctx.fillStyle = pGrad;
+          ctx.shadowColor = boltColor;
+          ctx.shadowBlur = 20;
           ctx.beginPath();
-          ctx.moveTo(-mr * 0.9, -mr * 0.42);
-          ctx.lineTo(-mr * (2.2 * flicker), 0);
-          ctx.lineTo(-mr * 0.9, mr * 0.42);
-          ctx.closePath();
-          ctx.fillStyle = d.pierce ? '#A855F7' : '#FB923C';
-          ctx.shadowColor = d.pierce ? '#C084FC' : '#FDE047';
-          ctx.shadowBlur = 14;
-          ctx.fill();
-
-          // Inner white-hot flame core
-          ctx.beginPath();
-          ctx.moveTo(-mr * 0.85, -mr * 0.22);
-          ctx.lineTo(-mr * (1.5 * flicker), 0);
-          ctx.lineTo(-mr * 0.85, mr * 0.22);
-          ctx.closePath();
-          ctx.fillStyle = '#FEF9C3';
-          ctx.fill();
-
-          // Rear stabilizer fins
-          ctx.shadowBlur = 0;
-          ctx.fillStyle = d.pierce ? '#C084FC' : (owner ? owner.color : '#38BDF8');
-          ctx.beginPath();
-          ctx.moveTo(-mr * 0.95, -mr * 0.35);
-          ctx.lineTo(-mr * 1.2, -mr * 0.9);
-          ctx.lineTo(-mr * 0.35, -mr * 0.35);
-          ctx.closePath();
-          ctx.fill();
-          ctx.beginPath();
-          ctx.moveTo(-mr * 0.95, mr * 0.35);
-          ctx.lineTo(-mr * 1.2, mr * 0.9);
-          ctx.lineTo(-mr * 0.35, mr * 0.35);
+          ctx.moveTo(mr * 1.7, 0);
+          ctx.quadraticCurveTo(mr * 0.5, -mr * 0.65, -mr * 3.0 * flicker, 0);
+          ctx.quadraticCurveTo(mr * 0.5, mr * 0.65, mr * 1.7, 0);
           ctx.closePath();
           ctx.fill();
 
-          // Metallic missile fuselage
-          ctx.fillStyle = d.pierce ? '#18181B' : '#E2E8F0';
-          ctx.strokeStyle = d.pierce ? '#C084FC' : '#0F172A';
-          ctx.lineWidth = 1.2;
+          // White-hot inner laser core
+          ctx.shadowBlur = 8;
+          ctx.shadowColor = '#FFFFFF';
+          ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
-          ctx.roundRect(-mr * 0.95, -mr * 0.42, mr * 1.35, mr * 0.84, 2);
+          ctx.ellipse(mr * 0.2, 0, mr * 1.25, mr * 0.28, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.stroke();
 
-          // Pointed warhead nose cone
-          ctx.beginPath();
-          ctx.moveTo(mr * 0.4, -mr * 0.42);
-          ctx.lineTo(mr * 1.45, 0);
-          ctx.lineTo(mr * 0.4, mr * 0.42);
-          ctx.closePath();
-          ctx.fillStyle = d.pierce ? '#C084FC' : (owner ? owner.color : '#F43F5E');
-          ctx.fill();
+          // Homing seeker flare
+          if (d.homing) {
+            ctx.beginPath();
+            ctx.arc(mr * 1.1, 0, mr * 0.45 * flicker, 0, Math.PI * 2);
+            ctx.strokeStyle = '#67E8F9';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          }
 
           ctx.restore();
         });
 
-        // Explosions (expanding fireball + shockwave ring)
+        // Explosions (bright additive plasma burst + starburst + double shockwaves)
         game.explosions.forEach(ex => {
           const alpha = Math.max(0, ex.life);
           ctx.save();
-          ctx.globalAlpha = alpha;
+          ctx.globalCompositeOperation = 'lighter';
+          ctx.globalAlpha = Math.min(1, alpha * 1.15);
 
+          // Starburst plasma rays during initial flash
+          if (ex.rays && alpha > 0.35) {
+            ctx.save();
+            ctx.strokeStyle = '#FEF08A';
+            ctx.shadowColor = '#FDE047';
+            ctx.shadowBlur = 14;
+            ctx.lineWidth = 2.4 * alpha;
+            ex.rays.forEach(ray => {
+              const rLen = ex.r * 1.35 * ray.len;
+              ctx.beginPath();
+              ctx.moveTo(ex.x + Math.cos(ray.ang) * ex.r * 0.2, ex.y + Math.sin(ray.ang) * ex.r * 0.2);
+              ctx.lineTo(ex.x + Math.cos(ray.ang) * rLen, ex.y + Math.sin(ray.ang) * rLen);
+              ctx.stroke();
+            });
+            ctx.restore();
+          }
+
+          // Multi-stop fireball
           const fGrad = ctx.createRadialGradient(ex.x, ex.y, 0, ex.x, ex.y, ex.r);
           fGrad.addColorStop(0, '#FFFFFF');
-          fGrad.addColorStop(0.35, '#FDE047');
-          fGrad.addColorStop(0.7, '#FB923C');
+          fGrad.addColorStop(0.28, '#FEF08A');
+          fGrad.addColorStop(0.58, '#FB923C');
+          fGrad.addColorStop(0.82, '#EF4444');
           fGrad.addColorStop(1, 'rgba(239, 68, 68, 0)');
           ctx.fillStyle = fGrad;
           ctx.beginPath();
           ctx.arc(ex.x, ex.y, ex.r, 0, Math.PI * 2);
           ctx.fill();
 
+          // Outer team/plasma shockwave ring
           ctx.beginPath();
-          ctx.arc(ex.x, ex.y, ex.r * 1.15, 0, Math.PI * 2);
+          ctx.arc(ex.x, ex.y, ex.r * 1.25, 0, Math.PI * 2);
           ctx.strokeStyle = ex.color;
-          ctx.lineWidth = 3 * alpha;
+          ctx.lineWidth = 3.5 * alpha;
           ctx.shadowColor = ex.color;
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = 20;
+          ctx.stroke();
+
+          // Inner crisp white shockwave ring
+          ctx.beginPath();
+          ctx.arc(ex.x, ex.y, ex.r * 0.85, 0, Math.PI * 2);
+          ctx.strokeStyle = '#FFFFFF';
+          ctx.lineWidth = 2 * alpha;
           ctx.stroke();
           ctx.restore();
         });
 
-        // Pullback Line Only (no forward trajectory or reticle)
-        if (game.aim) {
-          const { ship, cx, cy, isShoot } = game.aim;
-          const dx = ship.x - cx;
-          const dy = ship.y - cy;
-          const pullDist = Math.min(140, Math.hypot(dx, dy));
-          if (pullDist > 8) {
-            const ang = Math.atan2(dy, dx);
-            ctx.save();
-            ctx.beginPath();
-            ctx.moveTo(ship.x, ship.y);
-            ctx.lineTo(ship.x - Math.cos(ang) * pullDist, ship.y - Math.sin(ang) * pullDist);
-            ctx.strokeStyle = isShoot ? '#FDE047' : '#38BDF8';
-            ctx.lineWidth = 3;
-            ctx.lineCap = 'round';
-            ctx.stroke();
-            ctx.restore();
-          }
-        }
+
 
         // 5-Second Hold Progress Ring (appears gently after 0.35s hold on empty space)
         if (game.holdSettings) {
@@ -1871,6 +2529,66 @@
           }
         }
 
+        // Ship Power-Up Inspection Box (shown when holding a ship)
+        if (game.inspectShip && game.ships.includes(game.inspectShip)) {
+          const s = game.inspectShip;
+          const owner = game.players.find(p => p.id === s.owner);
+          const lines = [];
+          if (s.tripleShot) lines.push({ text: '⚡ Triple Shot (3-way spread)', color: '#FB923C' });
+          if (s.homing) lines.push({ text: '🎯 Homing Missile (tracks foes)', color: '#22D3EE' });
+          if (s.pierce) lines.push({ text: '💜 Pierce Shot (ignores shields)', color: '#C084FC' });
+          if (s.maxShields >= 2) lines.push({ text: `🛡️ Shield Up (max ${s.maxShields} shields)`, color: '#34D399' });
+          if ((s.rangeBonus || 0) > 0) lines.push({ text: `🚀 Range Boost (+${s.rangeBonus} range)`, color: '#FACC15' });
+          if (lines.length === 0) lines.push({ text: 'No active power-ups', color: '#94A3B8' });
+
+          ctx.save();
+          ctx.font = 'bold 12px Fredoka, sans-serif';
+          const headerText = `${owner ? owner.name : 'Ship'}  •  🛡️ ${s.shields}/${s.maxShields}  •  📏 ${maxBoxesForShip(s)}`;
+          let maxTextW = ctx.measureText(headerText).width;
+          ctx.font = '12px Fredoka, sans-serif';
+          lines.forEach(l => {
+            maxTextW = Math.max(maxTextW, ctx.measureText(l.text).width);
+          });
+
+          const boxW = Math.min(game.width - 16, Math.max(175, maxTextW + 26));
+          const lineH = 19;
+          const boxH = 34 + lines.length * lineH + 8;
+          let bx = Math.max(8, Math.min(game.width - boxW - 8, s.x - boxW / 2));
+          let by = s.y - s.r - 18 - boxH;
+          if (by < 8) by = Math.min(game.height - boxH - 8, s.y + s.r + 18);
+
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.94)';
+          ctx.strokeStyle = owner ? owner.color : '#38BDF8';
+          ctx.lineWidth = 2;
+          ctx.shadowColor = owner ? owner.color : '#38BDF8';
+          ctx.shadowBlur = 16;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, boxW, boxH, 12);
+          ctx.fill();
+          ctx.shadowBlur = 0;
+          ctx.stroke();
+
+          ctx.fillStyle = '#F8FAFC';
+          ctx.font = 'bold 12px Fredoka, sans-serif';
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(headerText, bx + 13, by + 18);
+
+          ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(bx + 10, by + 30);
+          ctx.lineTo(bx + boxW - 10, by + 30);
+          ctx.stroke();
+
+          ctx.font = '12px Fredoka, sans-serif';
+          lines.forEach((l, idx) => {
+            ctx.fillStyle = l.color;
+            ctx.fillText(l.text, bx + 13, by + 44 + idx * lineH);
+          });
+          ctx.restore();
+        }
+
         // Particles
         game.particles.forEach(pt => {
           ctx.save();
@@ -1881,6 +2599,26 @@
           ctx.fill();
           ctx.restore();
         });
+
+        // Bullet-Time Cinematic Focus Vignette
+        if (game.bulletTime > 0 && game.bulletTarget) {
+          const bt = game.bulletTarget;
+          ctx.save();
+          const vig = ctx.createRadialGradient(bt.x, bt.y, bt.r * 1.5, bt.x, bt.y, Math.max(w, h) * 0.55);
+          vig.addColorStop(0, 'rgba(0, 0, 0, 0)');
+          vig.addColorStop(0.45, 'rgba(5, 10, 28, 0.25)');
+          vig.addColorStop(1, 'rgba(2, 6, 23, 0.55)');
+          ctx.fillStyle = vig;
+          ctx.fillRect(0, 0, w, h);
+
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.65)';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.arc(bt.x, bt.y, bt.r * 2.1, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
 
         ctx.restore();
         requestAnimationFrame(render);
@@ -1894,20 +2632,40 @@
         return { x: e.clientX - rect.left, y: e.clientY - rect.top };
       }
 
+      function startShipInspectHold(ship) {
+        clearTimeout(game.holdInspectTimer);
+        game.inspectShip = null;
+        game.holdInspectTimer = setTimeout(() => {
+          game.inspectShip = ship;
+        }, 420);
+      }
+
+      function clearShipInspectHold() {
+        clearTimeout(game.holdInspectTimer);
+        game.holdInspectTimer = null;
+      }
+
       canvas.addEventListener('pointerdown', (e) => {
         Sound.unlock();
         const { x, y } = getPos(e);
         const p = currentPlayer();
+        const anyShip = game.ships.find(s => Math.hypot(s.x - x, s.y - y) <= s.r + 22);
 
         if (!p || !p.alive || p.isBot || game.phase !== 'aim') {
-          game.holdSettings = { x, y, startTime: performance.now() };
+          if (anyShip) {
+            startShipInspectHold(anyShip);
+            canvas.setPointerCapture(e.pointerId);
+          } else {
+            game.holdSettings = { x, y, startTime: performance.now() };
+          }
           return;
         }
 
         if (game.turnPhase === 'build') {
           const ship = game.ships.find(s => s.owner === p.id && Math.hypot(s.x - x, s.y - y) <= s.r + 22);
           if (ship) {
-            // Allow tap-to-shield OR drag-to-launch (auto-entering Phase 2)!
+            startShipInspectHold(ship);
+            // Phase 1 requires choosing Build or Shield first (no dragging to skip Phase 1)
             game.aim = {
               ship,
               sx: x,
@@ -1916,7 +2674,8 @@
               cy: y,
               isShoot: false,
               moved: false,
-              fromBuild: true
+              fromBuild: true,
+              buildOnly: true
             };
             canvas.setPointerCapture(e.pointerId);
             return;
@@ -1932,6 +2691,11 @@
               }
             }
           }
+          if (anyShip) {
+            startShipInspectHold(anyShip);
+            canvas.setPointerCapture(e.pointerId);
+            return;
+          }
           // Empty space -> start 3-second hold for settings
           game.holdSettings = { x, y, startTime: performance.now() };
           return;
@@ -1940,6 +2704,7 @@
         // PHASE 2: Move or Shoot with EVERY un-acted friendly ship
         const ship = game.ships.find(s => s.owner === p.id && !s.acted && Math.hypot(s.x - x, s.y - y) <= s.r + 22);
         if (ship) {
+          startShipInspectHold(ship);
           const now = performance.now();
           const isDoubleTap = game.lastTapShipId === ship.id && (now - game.lastTapTime) < 380;
           if (isDoubleTap) {
@@ -1964,6 +2729,12 @@
           return;
         }
 
+        if (anyShip) {
+          startShipInspectHold(anyShip);
+          canvas.setPointerCapture(e.pointerId);
+          return;
+        }
+
         // Empty space -> start 3-second hold for settings
         game.holdSettings = { x, y, startTime: performance.now() };
       });
@@ -1976,40 +2747,48 @@
         if (!game.aim) return;
         game.aim.cx = x;
         game.aim.cy = y;
-        if (Math.hypot(x - game.aim.sx, y - game.aim.sy) > 10) {
+        if (Math.hypot(x - game.aim.sx, y - game.aim.sy) > 7) {
+          if (!game.aim.moved) haptic(6);
           game.aim.moved = true;
+          clearShipInspectHold();
+          game.inspectShip = null;
+        }
+        const curPull = Math.hypot(game.aim.ship.x - x, game.aim.ship.y - y);
+        if (curPull >= 115 && !game.aim.maxed) {
+          game.aim.maxed = true;
+          haptic(12);
+        } else if (curPull < 105) {
+          game.aim.maxed = false;
         }
       });
 
       canvas.addEventListener('pointerup', () => {
         game.holdSettings = null;
+        clearShipInspectHold();
+        const wasInspecting = Boolean(game.inspectShip);
+        game.inspectShip = null;
         if (!game.aim) return;
-        const { ship, cx, cy, isShoot, moved, fromBuild } = game.aim;
+        const { ship, cx, cy, isShoot, moved, fromBuild, buildOnly } = game.aim;
         game.aim = null;
 
-        if (!moved) {
-          if (fromBuild && ship.shields < ship.maxShields) {
+        if (wasInspecting && !moved) return;
+
+        if (buildOnly) {
+          if (!wasInspecting && Math.hypot(cx - ship.x, cy - ship.y) <= ship.r + 28) {
             fortifyShip(ship);
           }
           return;
         }
+
+        if (!moved) return;
 
         const dx = ship.x - cx;
         const dy = ship.y - cy;
-        const pullDist = Math.min(140, Math.hypot(dx, dy));
-        if (pullDist < 14) {
-          if (fromBuild && ship.shields < ship.maxShields) {
-            fortifyShip(ship);
-          }
-          return;
-        }
-
-        if (fromBuild) {
-          game.turnPhase = 'command';
-        }
+        const pullDist = Math.min(115, Math.hypot(dx, dy));
+        if (pullDist < 10) return;
 
         const angle = Math.atan2(dy, dx);
-        const powerNorm = pullDist / 140;
+        const powerNorm = pullDist / 115;
 
         if (isShoot) {
           fireDisk(ship, angle, powerNorm);
@@ -2020,6 +2799,8 @@
 
       canvas.addEventListener('pointercancel', () => {
         game.holdSettings = null;
+        clearShipInspectHold();
+        game.inspectShip = null;
         game.aim = null;
       });
 
@@ -2096,7 +2877,7 @@
         const myShips = game.ships.filter(s => s.owner === p.id);
         game.phase1ActionsLeft = (p && p.hp === 1 && myShips.length === 0) ? 2 : 1;
         const canSpawn = p && myShips.length < MAX_SHIPS_PER_TEAM && getOpenSpawnSlot(p) !== null;
-        const canFortify = myShips.some(s => s.shields < s.maxShields);
+        const canFortify = myShips.some(s => canFortifyShipInBuild(s, p));
         if (!canSpawn && !canFortify) {
           beginCommandPhase();
         } else {
