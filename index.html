@@ -295,7 +295,9 @@
       };
 
       const canvas = document.getElementById('game-canvas');
-      const ctx = canvas.getContext('2d');
+      const ctx = canvas.getContext('2d', { alpha: false }) || canvas.getContext('2d');
+      const bgCanvas = document.createElement('canvas');
+      const bgCtx = bgCanvas.getContext('2d', { alpha: false }) || bgCanvas.getContext('2d');
       const arenaWrap = document.getElementById('arena-wrap');
 
       // =========================================================
@@ -586,7 +588,8 @@
         if (rect.width < 20 || rect.height < 20) return;
         const prevW = game.width > 0 ? game.width : rect.width;
         const prevH = game.height > 0 ? game.height : rect.height;
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const lowSpec = (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4) || Math.max(rect.width, rect.height) >= 900;
+        const dpr = Math.min(window.devicePixelRatio || 1, lowSpec ? 1.25 : 1.5);
         game.width = rect.width;
         game.height = rect.height;
         game.shipR = Math.max(11, Math.min(18, Math.min(rect.width, rect.height) * 0.024));
@@ -595,6 +598,38 @@
         canvas.width = Math.floor(rect.width * dpr);
         canvas.height = Math.floor(rect.height * dpr);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Cache static cosmic nebula + grid onto offscreen canvas
+        bgCanvas.width = canvas.width;
+        bgCanvas.height = canvas.height;
+        bgCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const bw = rect.width;
+        const bh = rect.height;
+        bgCtx.fillStyle = '#050814';
+        bgCtx.fillRect(0, 0, bw, bh);
+
+        const neb1 = bgCtx.createRadialGradient(bw * 0.25, bh * 0.3, 10, bw * 0.25, bh * 0.3, Math.max(bw, bh) * 0.55);
+        neb1.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
+        neb1.addColorStop(0.5, 'rgba(99, 102, 241, 0.04)');
+        neb1.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        bgCtx.fillStyle = neb1;
+        bgCtx.fillRect(0, 0, bw, bh);
+
+        const neb2 = bgCtx.createRadialGradient(bw * 0.78, bh * 0.72, 10, bw * 0.78, bh * 0.72, Math.max(bw, bh) * 0.5);
+        neb2.addColorStop(0, 'rgba(168, 85, 247, 0.08)');
+        neb2.addColorStop(0.5, 'rgba(236, 72, 153, 0.03)');
+        neb2.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        bgCtx.fillStyle = neb2;
+        bgCtx.fillRect(0, 0, bw, bh);
+
+        bgCtx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+        bgCtx.lineWidth = 1;
+        for (let gx = 0; gx < bw; gx += GRID_SIZE) {
+          bgCtx.beginPath(); bgCtx.moveTo(gx, 0); bgCtx.lineTo(gx, bh); bgCtx.stroke();
+        }
+        for (let gy = 0; gy < bh; gy += GRID_SIZE) {
+          bgCtx.beginPath(); bgCtx.moveTo(0, gy); bgCtx.lineTo(bw, gy); bgCtx.stroke();
+        }
 
         game.players.forEach(p => {
           const geo = computeBaseGeometry(p.edge, game.width, game.height);
@@ -1130,6 +1165,9 @@
             life: 1.0
           });
         }
+        if (game.particles.length > 90) {
+          game.particles.splice(0, game.particles.length - 90);
+        }
       }
 
       // =========================================================
@@ -1607,37 +1645,16 @@
         const w = game.width;
         const h = game.height;
 
-        ctx.fillStyle = '#050814';
-        ctx.fillRect(0, 0, w, h);
-
-        // Cosmic Nebula Clouds
-        const neb1 = ctx.createRadialGradient(w * 0.25, h * 0.3, 10, w * 0.25, h * 0.3, Math.max(w, h) * 0.55);
-        neb1.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
-        neb1.addColorStop(0.5, 'rgba(99, 102, 241, 0.04)');
-        neb1.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = neb1;
-        ctx.fillRect(0, 0, w, h);
-
-        const neb2 = ctx.createRadialGradient(w * 0.78, h * 0.72, 10, w * 0.78, h * 0.72, Math.max(w, h) * 0.5);
-        neb2.addColorStop(0, 'rgba(168, 85, 247, 0.08)');
-        neb2.addColorStop(0.5, 'rgba(236, 72, 153, 0.03)');
-        neb2.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.fillStyle = neb2;
-        ctx.fillRect(0, 0, w, h);
+        if (bgCanvas.width > 0) {
+          ctx.drawImage(bgCanvas, 0, 0, w, h);
+        } else {
+          ctx.fillStyle = '#050814';
+          ctx.fillRect(0, 0, w, h);
+        }
 
         ctx.save();
         if (game.shake > 0) {
           ctx.translate((Math.random() - 0.5) * game.shake * 2, (Math.random() - 0.5) * game.shake * 2);
-        }
-
-        // Subtle futuristic tactical grid
-        ctx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
-        ctx.lineWidth = 1;
-        for (let gx = 0; gx < w; gx += GRID_SIZE) {
-          ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, h); ctx.stroke();
-        }
-        for (let gy = 0; gy < h; gy += GRID_SIZE) {
-          ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(w, gy); ctx.stroke();
         }
 
         // Twinkling multi-depth starfield
@@ -1663,7 +1680,7 @@
           ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
           ctx.fillStyle = '#0F172A';
           ctx.shadowColor = `hsl(${hue}, 95%, 65%)`;
-          ctx.shadowBlur = 18;
+          ctx.shadowBlur = 0;
           ctx.fill();
           ctx.lineWidth = 2.5;
           ctx.strokeStyle = `hsl(${hue}, 95%, 68%)`;
@@ -1741,7 +1758,7 @@
           ctx.strokeStyle = sw.color;
           ctx.lineWidth = 5;
           ctx.shadowColor = sw.color;
-          ctx.shadowBlur = 20;
+          ctx.shadowBlur = 0;
           ctx.stroke();
           ctx.restore();
         });
@@ -1780,7 +1797,7 @@
             ctx.globalAlpha = isTurn ? 0.95 : 0.72;
             ctx.lineWidth = isTurn ? 4.4 : 3.2;
             ctx.shadowColor = p.glow;
-            ctx.shadowBlur = isPhase2 ? 20 : 12;
+            ctx.shadowBlur = 0;
             ctx.stroke();
 
             ctx.beginPath();
@@ -1902,7 +1919,7 @@
           ctx.arc(p.bx, p.by, p.baseR * 0.16, 0, Math.PI * 2);
           ctx.fillStyle = '#38BDF8';
           ctx.shadowColor = '#38BDF8';
-          ctx.shadowBlur = 14;
+          ctx.shadowBlur = 0;
           ctx.fill();
           ctx.shadowBlur = 0;
           ctx.restore();
@@ -1919,7 +1936,7 @@
             ctx.closePath();
             ctx.strokeStyle = ringColor;
             ctx.shadowColor = glowColor;
-            ctx.shadowBlur = 34 + pulse * 10;
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 6;
             ctx.stroke();
             ctx.stroke();
@@ -1984,7 +2001,7 @@
             ctx.save();
             // Outer glow
             ctx.shadowColor = bandColor;
-            ctx.shadowBlur = 12 + pwr * 10;
+            ctx.shadowBlur = 0;
 
             // Dual elastic tension bands from ship flanks to pulled anchor
             const perpX = -Math.sin(ang) * (ship.r * 0.55);
@@ -2074,7 +2091,7 @@
             ctx.arc(0, 0, sr, 0, Math.PI * 2);
             ctx.strokeStyle = sc;
             ctx.shadowColor = sc;
-            ctx.shadowBlur = 14 + Math.min(8, lv * 2);
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 2.2;
             ctx.stroke();
 
@@ -2094,7 +2111,7 @@
             ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
             ctx.strokeStyle = '#FB923C';
             ctx.shadowColor = '#F97316';
-            ctx.shadowBlur = 12;
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 2.2;
             ctx.setLineDash([4, 4]);
             ctx.stroke();
@@ -2106,7 +2123,7 @@
             ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
             ctx.strokeStyle = '#22D3EE';
             ctx.shadowColor = '#06B6D4';
-            ctx.shadowBlur = 12;
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 2.2;
             ctx.setLineDash([6, 3]);
             ctx.stroke();
@@ -2120,7 +2137,7 @@
             ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
             ctx.strokeStyle = '#C084FC';
             ctx.shadowColor = '#A855F7';
-            ctx.shadowBlur = 14;
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 2.4;
             ctx.stroke();
             ctx.restore();
@@ -2133,7 +2150,7 @@
             ctx.arc(0, 0, (s.r + 10) * pulse, 0, Math.PI * 2);
             ctx.fillStyle = 'rgba(253, 224, 71, 0.25)';
             ctx.shadowColor = '#FDE047';
-            ctx.shadowBlur = 22;
+            ctx.shadowBlur = 0;
             ctx.fill();
             ctx.lineWidth = 3;
             ctx.strokeStyle = '#FDE047';
@@ -2146,7 +2163,7 @@
             ctx.arc(0, 0, s.r + 5 + s.shields * 5, 0, Math.PI * 2);
             ctx.strokeStyle = isFortifiable ? `rgba(56, 189, 248, ${readyAlpha})` : `rgba(255, 255, 255, ${readyAlpha})`;
             ctx.shadowColor = isFortifiable ? '#38BDF8' : '#FFFFFF';
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 2.2;
             ctx.setLineDash(isFortifiable ? [4, 4] : []);
             ctx.stroke();
@@ -2205,7 +2222,7 @@
           ctx.lineWidth = 1.4;
           if (!isExhausted) {
             ctx.shadowColor = owner.color;
-            ctx.shadowBlur = 6;
+            ctx.shadowBlur = 0;
           }
           [-1, 1].forEach(side => {
             ctx.beginPath();
@@ -2244,7 +2261,7 @@
               ctx.closePath();
               ctx.fillStyle = owner.color;
               ctx.shadowColor = owner.color;
-              ctx.shadowBlur = 14;
+              ctx.shadowBlur = 0;
               ctx.fill();
 
               ctx.beginPath();
@@ -2291,7 +2308,7 @@
           ctx.fillStyle = isExhausted ? '#475569' : owner.color;
           if (!isExhausted) {
             ctx.shadowColor = owner.color;
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 0;
           }
           ctx.beginPath();
           ctx.ellipse(r * 0.54, 0, r * 0.14, r * 0.08, 0, 0, Math.PI * 2);
@@ -2334,7 +2351,7 @@
           ctx.strokeStyle = isArmed ? '#FDE047' : (isExhausted ? '#64748B' : owner.color);
           if (!isExhausted) {
             ctx.shadowColor = isArmed ? '#FDE047' : owner.color;
-            ctx.shadowBlur = 8;
+            ctx.shadowBlur = 0;
           }
           ctx.stroke();
           ctx.restore();
@@ -2354,7 +2371,7 @@
             ctx.globalAlpha = 1 - p * 0.25;
             ctx.fillStyle = '#FFFFFF';
             ctx.shadowColor = se.color;
-            ctx.shadowBlur = 24;
+            ctx.shadowBlur = 0;
             ctx.beginPath();
             ctx.arc(0, 0, se.r * (1 + p * 0.45), 0, Math.PI * 2);
             ctx.fill();
@@ -2429,7 +2446,7 @@
           pGrad.addColorStop(1, boltColor);
           ctx.fillStyle = pGrad;
           ctx.shadowColor = boltColor;
-          ctx.shadowBlur = 20;
+          ctx.shadowBlur = 0;
           ctx.beginPath();
           ctx.moveTo(mr * 1.7, 0);
           ctx.quadraticCurveTo(mr * 0.5, -mr * 0.65, -mr * 3.0 * flicker, 0);
@@ -2438,7 +2455,7 @@
           ctx.fill();
 
           // White-hot inner laser core
-          ctx.shadowBlur = 8;
+          ctx.shadowBlur = 0;
           ctx.shadowColor = '#FFFFFF';
           ctx.fillStyle = '#FFFFFF';
           ctx.beginPath();
@@ -2469,7 +2486,7 @@
             ctx.save();
             ctx.strokeStyle = '#FEF08A';
             ctx.shadowColor = '#FDE047';
-            ctx.shadowBlur = 14;
+            ctx.shadowBlur = 0;
             ctx.lineWidth = 2.4 * alpha;
             ex.rays.forEach(ray => {
               const rLen = ex.r * 1.35 * ray.len;
@@ -2499,7 +2516,7 @@
           ctx.strokeStyle = ex.color;
           ctx.lineWidth = 3.5 * alpha;
           ctx.shadowColor = ex.color;
-          ctx.shadowBlur = 20;
+          ctx.shadowBlur = 0;
           ctx.stroke();
 
           // Inner crisp white shockwave ring
@@ -2561,7 +2578,7 @@
           ctx.strokeStyle = owner ? owner.color : '#38BDF8';
           ctx.lineWidth = 2;
           ctx.shadowColor = owner ? owner.color : '#38BDF8';
-          ctx.shadowBlur = 16;
+          ctx.shadowBlur = 0;
           ctx.beginPath();
           ctx.roundRect(bx, by, boxW, boxH, 12);
           ctx.fill();
@@ -2589,16 +2606,15 @@
           ctx.restore();
         }
 
-        // Particles
+        // Particles (fast quad rendering)
+        ctx.save();
         game.particles.forEach(pt => {
-          ctx.save();
           ctx.globalAlpha = Math.max(0, pt.life);
           ctx.fillStyle = pt.color;
-          ctx.beginPath();
-          ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.restore();
+          const sz = pt.r * 1.8;
+          ctx.fillRect(pt.x - sz * 0.5, pt.y - sz * 0.5, sz, sz);
         });
+        ctx.restore();
 
         // Bullet-Time Cinematic Focus Vignette
         if (game.bulletTime > 0 && game.bulletTarget) {
