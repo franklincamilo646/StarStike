@@ -223,11 +223,22 @@
       // =========================================================
       // 2. TEAMS & CONFIG
       // =========================================================
+      const COLOR_PALETTE = [
+        { name: 'Red', color: '#F43F5E', glow: 'rgba(244,63,94,0.45)' },
+        { name: 'Cyan', color: '#22D3EE', glow: 'rgba(34,211,238,0.45)' },
+        { name: 'Emerald', color: '#34D399', glow: 'rgba(52,211,153,0.45)' },
+        { name: 'Gold', color: '#FBBF24', glow: 'rgba(251,191,36,0.45)' },
+        { name: 'Purple', color: '#A855F7', glow: 'rgba(168,85,247,0.45)' },
+        { name: 'Hot Pink', color: '#EC4899', glow: 'rgba(236,72,153,0.45)' },
+        { name: 'Yellow', color: '#FDE047', glow: 'rgba(253,224,71,0.45)' },
+        { name: 'Orange', color: '#FB923C', glow: 'rgba(251,146,60,0.45)' }
+      ];
+
       const TEAMS = [
-        { id: 0, name: 'Red', color: '#F43F5E', glow: 'rgba(244,63,94,0.45)', edge: 'bottom' },
-        { id: 1, name: 'Cyan', color: '#22D3EE', glow: 'rgba(34,211,238,0.45)', edge: 'top' },
-        { id: 2, name: 'Emerald', color: '#34D399', glow: 'rgba(52,211,153,0.45)', edge: 'left' },
-        { id: 3, name: 'Gold', color: '#FBBF24', glow: 'rgba(251,191,36,0.45)', edge: 'right' }
+        { id: 0, edge: 'bottom' },
+        { id: 1, edge: 'top' },
+        { id: 2, edge: 'left' },
+        { id: 3, edge: 'right' }
       ];
 
       const BASE_MAX_HP = 4;
@@ -237,7 +248,8 @@
 
       const setupState = {
         playerCount: 2,
-        botLevels: [null, null, null, null] // null = Human, 'easy' | 'normal' | 'hard'
+        botLevels: [null, null, null, null], // null = Human, 'easy' | 'normal' | 'hard'
+        colorIndices: [0, 1, 2, 3]
       };
 
       const game = {
@@ -407,10 +419,14 @@
 
         activeEdges.forEach((teamIdx) => {
           const t = TEAMS[teamIdx];
+          const c = COLOR_PALETTE[setupState.colorIndices[teamIdx]] || COLOR_PALETTE[teamIdx];
           const geo = computeBaseGeometry(t.edge, w, h);
           const botLevel = setupState.botLevels[teamIdx];
           const player = {
             ...t,
+            name: c.name,
+            color: c.color,
+            glow: c.glow,
             hp: BASE_MAX_HP,
             shieldUp: true,
             alive: true,
@@ -819,12 +835,32 @@
 
       function launchShip(ship, angle, powerNorm) {
         const maxDist = maxBoxesForShip(ship) * GRID_SIZE;
-        const speed = maxDist * 5.0 * Math.max(0.2, powerNorm);
+        const pwr = Math.max(0.2, powerNorm);
+        const speed = maxDist * 4.2 * pwr;
         ship.vx = Math.cos(angle) * speed;
         ship.vy = Math.sin(angle) * speed;
         ship.angle = angle;
+        ship.thrustTimer = 0.42 * pwr + 0.14;
         ship.acted = true;
         game.armedShipId = null;
+        game.shake = Math.max(game.shake, 2.8 * pwr);
+
+        // Rear thruster kick-off burst
+        const backAng = angle + Math.PI;
+        for (let k = 0; k < 14; k++) {
+          const spread = backAng + (Math.random() - 0.5) * 0.65;
+          const spd = (80 + Math.random() * 140) * (0.5 + pwr * 0.7);
+          game.particles.push({
+            x: ship.x + Math.cos(backAng) * ship.r * 0.9,
+            y: ship.y + Math.sin(backAng) * ship.r * 0.9,
+            vx: Math.cos(spread) * spd,
+            vy: Math.sin(spread) * spd,
+            color: k % 3 === 0 ? '#FFFFFF' : (k % 2 === 0 ? '#7DD3FC' : '#38BDF8'),
+            r: 2.2 + Math.random() * 2.4,
+            life: 0.75
+          });
+        }
+
         Sound.launch();
         game.phase = 'sim';
         game.simTimer = 0;
@@ -864,7 +900,7 @@
           life: 1.0,
           color: color || '#FB923C'
         });
-        game.shake = Math.max(game.shake, big ? 9 : 5);
+        game.shake = Math.max(game.shake, big ? 13 : 7);
         spawnParticles(x, y, '#FFFFFF', big ? 12 : 7);
         spawnParticles(x, y, '#FDE047', big ? 14 : 9);
         spawnParticles(x, y, '#FB923C', big ? 14 : 9);
@@ -945,15 +981,33 @@
         if (game.phase !== 'sim') return;
         game.simTimer += dt;
 
-        const friction = Math.exp(-5.0 * dt);
+        const friction = Math.exp(-4.2 * dt);
         game.ships.forEach(s => {
           if (!Number.isFinite(s.vx)) s.vx = 0;
           if (!Number.isFinite(s.vy)) s.vy = 0;
+          if (s.thrustTimer > 0) s.thrustTimer = Math.max(0, s.thrustTimer - dt);
           s.x += s.vx * dt;
           s.y += s.vy * dt;
           s.vx *= friction;
           s.vy *= friction;
-          if (Math.hypot(s.vx, s.vy) < 8) { s.vx = 0; s.vy = 0; }
+          const curSpeed = Math.hypot(s.vx, s.vy);
+          if (curSpeed < 8) { s.vx = 0; s.vy = 0; }
+          else if (curSpeed > 75 && Math.random() < 0.75) {
+            const backAng = s.angle + Math.PI;
+            [-0.28, 0.28].forEach(yf => {
+              const px = s.x + Math.cos(backAng) * s.r * 0.95 - Math.sin(s.angle) * (s.r * yf);
+              const py = s.y + Math.sin(backAng) * s.r * 0.95 + Math.cos(s.angle) * (s.r * yf);
+              game.particles.push({
+                x: px,
+                y: py,
+                vx: Math.cos(backAng) * 55 + (Math.random() - 0.5) * 24,
+                vy: Math.sin(backAng) * 55 + (Math.random() - 0.5) * 24,
+                color: Math.random() < 0.4 ? '#E0F2FE' : '#38BDF8',
+                r: 1.8 + Math.random() * 1.8,
+                life: 0.55
+              });
+            });
+          }
 
           if (s.x - s.r < 0) { s.x = s.r; if (Math.abs(s.vx) > 20) Sound.bounce(); s.vx = Math.abs(s.vx) * 0.95; }
           if (s.x + s.r > w) { s.x = w - s.r; if (Math.abs(s.vx) > 20) Sound.bounce(); s.vx = -Math.abs(s.vx) * 0.95; }
@@ -1084,6 +1138,7 @@
           if (d.y + d.r > h) { d.y = h - d.r; d.vy = -Math.abs(d.vy); bounced = true; }
           if (bounced) {
             d.bounces++;
+            game.shake = Math.max(game.shake, 3.0);
             Sound.bounce();
             if (d.bounces > 3) { game.disks.splice(i, 1); continue; }
           }
@@ -1111,6 +1166,7 @@
                 d.vy -= 2 * dot * ny;
                 d.bounces++;
                 astBounced = true;
+                game.shake = Math.max(game.shake, 4.5);
                 Sound.bounce();
               }
             }
@@ -1611,8 +1667,32 @@
             ctx.fill();
           }
 
-          // 4. Rear glowing thrusters (-x)
+          // 4. Rear glowing thrusters (-x) + live kick-off flames when moving
+          const moveSpd = Math.hypot(s.vx, s.vy);
+          const thrustPower = Math.min(1, Math.max(s.thrustTimer > 0 ? 0.75 : 0, moveSpd / 280));
           [-0.28, 0.28].forEach(yf => {
+            if (thrustPower > 0.08) {
+              const flameLen = r * (0.45 + thrustPower * 0.95) * (0.8 + Math.random() * 0.45);
+              ctx.save();
+              ctx.beginPath();
+              ctx.moveTo(-r * 0.92, r * yf - r * 0.11);
+              ctx.lineTo(-r * 0.92 - flameLen, r * yf);
+              ctx.lineTo(-r * 0.92, r * yf + r * 0.11);
+              ctx.closePath();
+              ctx.fillStyle = '#38BDF8';
+              ctx.shadowColor = '#7DD3FC';
+              ctx.shadowBlur = 12;
+              ctx.fill();
+
+              ctx.beginPath();
+              ctx.moveTo(-r * 0.92, r * yf - r * 0.05);
+              ctx.lineTo(-r * 0.92 - flameLen * 0.58, r * yf);
+              ctx.lineTo(-r * 0.92, r * yf + r * 0.05);
+              ctx.closePath();
+              ctx.fillStyle = '#FFFFFF';
+              ctx.fill();
+              ctx.restore();
+            }
             ctx.fillStyle = '#1E293B';
             ctx.fillRect(-r * 0.92, r * yf - r * 0.12, r * 0.34, r * 0.24);
             ctx.fillStyle = '#38BDF8';
@@ -1950,20 +2030,38 @@
         const indices = setupState.playerCount === 2 ? [0, 1] : setupState.playerCount === 3 ? [0, 1, 2] : [0, 1, 2, 3];
         indices.forEach(idx => {
           const t = TEAMS[idx];
+          const c = COLOR_PALETTE[setupState.colorIndices[idx]] || COLOR_PALETTE[idx];
           const lvl = setupState.botLevels[idx];
           const label = lvl === 'easy' ? '🤖 Bot (Easy)' : lvl === 'normal' ? '🤖 Bot (Normal)' : lvl === 'hard' ? '🤖 Bot (Hard)' : '👤 Human';
           const row = document.createElement('div');
           row.className = 'flex items-center justify-between px-3 py-2 rounded-xl bg-slate-800/80 border border-slate-700';
           row.innerHTML = `
             <div class="flex items-center gap-2.5">
-              <span class="w-4 h-4 rounded-full" style="background:${t.color}"></span>
-              <span class="text-sm font-semibold text-white">${t.name} Team (${t.edge})</span>
+              <button data-color-seat="${idx}" title="Tap to change color" class="color-toggle pill-act w-6 h-6 rounded-full border-2 border-white/80 shadow-md shrink-0" style="background:${c.color}"></button>
+              <span class="text-sm font-semibold text-white">${c.name} (${t.edge})</span>
             </div>
             <button data-seat="${idx}" class="seat-toggle px-2.5 py-1 rounded-lg text-xs font-bold ${
               lvl ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-400/40' : 'bg-slate-700 text-slate-200'
             }">${label}</button>
           `;
           container.appendChild(row);
+        });
+
+        container.querySelectorAll('.color-toggle').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const seat = Number(btn.dataset.colorSeat);
+            const usedByOthers = new Set(
+              indices.filter(i => i !== seat).map(i => setupState.colorIndices[i])
+            );
+            let next = (setupState.colorIndices[seat] + 1) % COLOR_PALETTE.length;
+            let guard = 0;
+            while (usedByOthers.has(next) && guard < COLOR_PALETTE.length) {
+              next = (next + 1) % COLOR_PALETTE.length;
+              guard++;
+            }
+            setupState.colorIndices[seat] = next;
+            renderSetupSeats();
+          });
         });
 
         const cycle = [null, 'easy', 'normal', 'hard'];
