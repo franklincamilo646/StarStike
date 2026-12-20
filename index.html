@@ -68,7 +68,7 @@
     <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-slate-700 shadow-2xl p-5">
       <div class="text-center mb-4">
         <div class="text-3xl mb-1">🛸</div>
-        <h1 class="text-2xl font-bold text-white">StarStrike <span class="text-xs font-semibold text-cyan-400 align-middle ml-1 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30">V0.3</span></h1>
+        <h1 class="text-2xl font-bold text-white">StarStrike <span class="text-xs font-semibold text-cyan-400 align-middle ml-1 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/30">V0.45</span></h1>
         <p class="text-xs text-slate-400 mt-1">Hold empty space for 3s anytime for settings</p>
       </div>
 
@@ -116,7 +116,7 @@
         <li><strong class="text-cyan-300">Phase 1 (Build or Shield):</strong> Tap your base to spawn a new fighter on your shield line, or tap a ship to give it a shield.</li>
         <li><strong class="text-amber-300">Phase 2 (Move &amp; Shoot):</strong> Pull back on any ready ship to move it, or <strong>double-tap</strong> a ship so it glows gold and pull back to shoot a disk. You can act with every ship!</li>
         <li><strong class="text-rose-300">Base Shields:</strong> Solid shield lines block 1 enemy shot, turn dashed when broken, and recharge whenever your base takes damage.</li>
-        <li><strong class="text-yellow-300">Power-Up Orbs &amp; Asteroids:</strong> Two Mystery Orbs appear randomly across both halves of the map—grab one for a random power-up (Triple Shot, Homing Missile, Shield Up, Pierce Shot, or Range Overdrive)! Floating asteroids act as solid bumpers, while derelict ship debris blocks ships until blown up with 1 plasma shot!</li>
+        <li><strong class="text-yellow-300">Mineral Deposits:</strong> Building &amp; shielding are free! Mine minerals to buy <strong>1 💎</strong> ship upgrades (hold your ship): each base deposit holds <strong>5 💎</strong> (<strong>+1 💎 per hit</strong> until exhausted, then fades back in over 2 turns on the opposite side), ship husks give <strong>+1 💎</strong>, and a <strong>Rare Deposit (+4 💎)</strong> fades into the center every 6 turns!</li>
         <li><strong class="text-purple-300">Comeback Mechanics:</strong> At half HP, bases emit a shockwave pushing enemies back. At 1 HP, pick a <strong>Last-Stand Overdrive</strong> (Free Shield or +1 Range)—and if you have 0 ships at 1 HP, you get <strong>2 Phase-1 actions</strong>!</li>
         <li><strong class="text-slate-200">Settings:</strong> Hold empty space for 3 seconds anytime during a match.</li>
       </ul>
@@ -144,6 +144,53 @@
   </div>
 
   <!-- Winner Modal with End-of-Match Stats -->
+  <!-- On-the-Fly Ship Upgrade Shop Modal (3 Slots: Shields, Range, Weapon Slot) -->
+  <div id="upgrade-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-purple-400/60 shadow-2xl p-5">
+      <div class="flex items-center justify-between mb-2">
+        <div>
+          <h2 id="upg-title" class="text-lg font-bold text-white">Ship Upgrades</h2>
+          <p id="upg-stats" class="text-xs text-slate-300">🛡️ 1/1 • 📏 3</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="upg-minerals" class="px-2.5 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/40 text-xs font-bold text-cyan-200">💎 0</span>
+          <button id="btn-close-upg" class="pill-act w-8 h-8 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-sm">✕</button>
+        </div>
+      </div>
+      <div id="upg-active" class="text-[11px] text-purple-200 mb-3 min-h-[16px]"></div>
+
+      <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1.5">Slot 1 &amp; 2 — Hull &amp; Thrusters</div>
+      <div class="grid grid-cols-2 gap-2 mb-3">
+        <button data-upg="shield" class="upg-btn pill-act px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-left">
+          <div class="text-xs font-bold text-emerald-300">🛡️ +1 Shield</div>
+          <div class="text-[11px] text-slate-400">1 💎</div>
+        </button>
+        <button data-upg="range" class="upg-btn pill-act px-3 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-left">
+          <div class="text-xs font-bold text-amber-300">📏 +1 Range</div>
+          <div class="text-[11px] text-slate-400">1 💎</div>
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between mb-1.5">
+        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Slot 3 — Weapon Slot (Pick 1)</span>
+        <span id="upg-weapon-status" class="text-[10px] font-bold text-cyan-300">Empty</span>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <button data-upg="pierce" class="upg-btn pill-act px-2.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-left">
+          <div class="text-xs font-bold text-purple-300">💜 Pierce</div>
+          <div class="text-[11px] text-slate-400">5 💎</div>
+        </button>
+        <button data-upg="homing" class="upg-btn pill-act px-2.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-left">
+          <div class="text-xs font-bold text-cyan-300">🎯 Homing</div>
+          <div class="text-[11px] text-slate-400">1 💎</div>
+        </button>
+        <button data-upg="triple" class="upg-btn pill-act px-2.5 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-left">
+          <div class="text-xs font-bold text-orange-300">⚡ Triple</div>
+          <div class="text-[11px] text-slate-400">1 💎</div>
+        </button>
+      </div>
+    </div>
+  </div>
   <div id="win-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
     <div class="w-full max-w-sm rounded-3xl bg-slate-900 border-2 border-amber-400/70 shadow-2xl p-6 text-center">
       <div class="text-4xl mb-2">🏆</div>
@@ -249,7 +296,7 @@
 
       const setupState = {
         playerCount: 2,
-        botLevels: [null, null, null, null], // null = Human, 'easy' | 'normal' | 'hard'
+        botLevels: [null, 'normal', null, null], // null = Human, 'easy' | 'normal' | 'hard'
         colorIndices: [0, 1, 2, 3]
       };
 
@@ -264,6 +311,10 @@
         orbs: [],
         asteroids: [],
         debris: [],
+        rareDeposits: [],
+        baseDeposits: [],
+        nextRareTurn: 6,
+        upgradeShipTarget: null,
         shockwaves: [],
         explosions: [],
         shipExplosions: [],
@@ -291,7 +342,7 @@
         lastTime: 0,
         announceTimer: null,
         matchStarted: false,
-        stats: { turns: 0, shots: 0, shipsDestroyed: 0, shieldsBroken: 0, orbsCollected: 0, ramHits: 0 }
+        stats: { turns: 0, shots: 0, shipsDestroyed: 0, shieldsBroken: 0, orbsCollected: 0, ramHits: 0, matchStartTime: 0 }
       };
 
       const canvas = document.getElementById('game-canvas');
@@ -305,7 +356,7 @@
       // =========================================================
       function computeBaseGeometry(edge, w, h) {
         const baseR = Math.min(w, h) * 0.095;
-        const shieldR = baseR * 1.72;
+        const shieldR = baseR * 1.89;
         if (edge === 'bottom') {
           return { bx: w * 0.5, by: h, baseR, shieldR, startAngle: Math.PI, endAngle: Math.PI * 2 };
         }
@@ -334,8 +385,9 @@
         for (const i of order) {
           const t = (i + 1) / (count + 1);
           const ang = p.startAngle + span * t;
-          const x = p.bx + Math.cos(ang) * p.shieldR;
-          const y = p.by + Math.sin(ang) * p.shieldR;
+          const spawnR = p.baseR + (p.shieldR - p.baseR) * 0.52;
+          const x = p.bx + Math.cos(ang) * spawnR;
+          const y = p.by + Math.sin(ang) * spawnR;
           const blocked = game.ships.some(s => Math.hypot(s.x - x, s.y - y) < game.shipR * 2.1);
           if (!blocked) return { x, y, angle: ang };
         }
@@ -421,6 +473,13 @@
             apply: () => { ship.pierce = true; }
           },
           {
+            id: 'sniper',
+            label: '🔭 Sniper Shot!',
+            color: '#F472B6',
+            available: !ship.sniper,
+            apply: () => { ship.sniper = true; }
+          },
+          {
             id: 'overdrive',
             label: '🚀 Range Overdrive!',
             color: '#FACC15',
@@ -441,23 +500,127 @@
         announceCenter(`${owner ? owner.name : 'Power-Up'}!`, pick.color, pick.label);
       }
 
-      function spawnFloatingAsteroid() {
-        if (game.asteroids.length >= 2) return;
+      function getBaseDepositCoords(player, side = 'left') {
         const w = game.width;
         const h = game.height;
-        const r = 14 + Math.random() * 8;
-        const fromLeft = Math.random() < 0.5;
-        const x = fromLeft ? -r : w + r;
-        const y = h * (0.28 + Math.random() * 0.44);
-        const speed = 22 + Math.random() * 18;
-        const vx = (fromLeft ? 1 : -1) * speed;
-        const vy = (Math.random() - 0.5) * 14;
+        // Center of box: 2 right & 3 up from bottom-left for bottom; opposite & diagonal for top
+        if (player.edge === 'bottom') {
+          const x = side === 'left' ? 2.5 * GRID_SIZE : w - 2.5 * GRID_SIZE;
+          const y = h - 3.5 * GRID_SIZE;
+          return { x: Math.max(24, Math.min(w - 24, x)), y: Math.max(24, Math.min(h - 24, y)) };
+        }
+        if (player.edge === 'top') {
+          const x = side === 'left' ? w - 2.5 * GRID_SIZE : 2.5 * GRID_SIZE;
+          const y = 3.5 * GRID_SIZE;
+          return { x: Math.max(24, Math.min(w - 24, x)), y: Math.max(24, Math.min(h - 24, y)) };
+        }
+        if (player.edge === 'left') {
+          const x = 3.5 * GRID_SIZE;
+          const y = side === 'left' ? 2.5 * GRID_SIZE : h - 2.5 * GRID_SIZE;
+          return { x: Math.max(24, Math.min(w - 24, x)), y: Math.max(24, Math.min(h - 24, y)) };
+        }
+        const x = w - 3.5 * GRID_SIZE;
+        const y = side === 'left' ? h - 2.5 * GRID_SIZE : 2.5 * GRID_SIZE;
+        return { x: Math.max(24, Math.min(w - 24, x)), y: Math.max(24, Math.min(h - 24, y)) };
+      }
+
+      function spawnBaseDeposit(player, side = 'left', fadeTurns = 0) {
+        const { x, y } = getBaseDepositCoords(player, side);
+        const r = 17;
+        const verts = Array.from({ length: 7 }, (_, i) => {
+          const a = (Math.PI * 2 * i) / 7;
+          const rad = r * (0.78 + Math.random() * 0.3);
+          return { x: Math.cos(a) * rad, y: Math.sin(a) * rad };
+        });
+        game.baseDeposits.push({
+          baseId: player.id,
+          side,
+          x,
+          y,
+          r,
+          hp: 5,
+          maxHp: 5,
+          fadeTurnsLeft: fadeTurns,
+          fadeTotal: Math.max(1, fadeTurns || 2),
+          rot: Math.random() * Math.PI * 2,
+          verts
+        });
+      }
+
+      function spawnRareDeposit() {
+        if (game.rareDeposits.length >= 1) return;
+        const w = game.width;
+        const h = game.height;
+        const verticalSplit = h >= w;
+        const x = verticalSplit ? w * (0.2 + Math.random() * 0.6) : w * 0.5;
+        const y = verticalSplit ? h * 0.5 : h * (0.2 + Math.random() * 0.6);
+        const r = 20;
+        const verts = Array.from({ length: 8 }, (_, i) => {
+          const ang = (Math.PI * 2 * i) / 8;
+          const rad = r * (0.8 + Math.random() * 0.28);
+          return { x: Math.cos(ang) * rad, y: Math.sin(ang) * rad };
+        });
+        game.rareDeposits.push({
+          x,
+          y,
+          r,
+          val: 4,
+          fadeTurnsLeft: 2,
+          fadeTotal: 2,
+          rot: Math.random() * Math.PI * 2,
+          verts
+        });
+      }
+
+      function spawnFloatingAsteroid(forPlayer = null, fadeTurns = 0) {
+        if (!forPlayer && game.asteroids.length >= 2) return;
+        const w = game.width;
+        const h = game.height;
+        const r = 17 + Math.random() * 6;
+        let x, y, vx = 0, vy = 0;
+        if (forPlayer) {
+          // Spawn fading in on that player's side of the arena
+          const pad = r + 24;
+          if (forPlayer.edge === 'bottom') {
+            x = pad + Math.random() * Math.max(20, w - pad * 2);
+            y = h * (0.56 + Math.random() * 0.22);
+          } else if (forPlayer.edge === 'top') {
+            x = pad + Math.random() * Math.max(20, w - pad * 2);
+            y = h * (0.22 + Math.random() * 0.22);
+          } else if (forPlayer.edge === 'left') {
+            x = w * (0.20 + Math.random() * 0.22);
+            y = pad + Math.random() * Math.max(20, h - pad * 2);
+          } else {
+            x = w * (0.58 + Math.random() * 0.22);
+            y = pad + Math.random() * Math.max(20, h - pad * 2);
+          }
+          const speed = 18 + Math.random() * 14;
+          const ang = Math.random() * Math.PI * 2;
+          vx = Math.cos(ang) * speed;
+          vy = Math.sin(ang) * speed;
+        } else {
+          const fromLeft = Math.random() < 0.5;
+          x = fromLeft ? -r : w + r;
+          y = h * (0.28 + Math.random() * 0.44);
+          const speed = 22 + Math.random() * 18;
+          vx = (fromLeft ? 1 : -1) * speed;
+          vy = (Math.random() - 0.5) * 14;
+        }
         const verts = Array.from({ length: 7 }, (_, i) => {
           const ang = (Math.PI * 2 * i) / 7;
           const rad = r * (0.78 + Math.random() * 0.34);
           return { x: Math.cos(ang) * rad, y: Math.sin(ang) * rad };
         });
-        game.asteroids.push({ x, y, vx, vy, r, rot: Math.random() * Math.PI * 2, rotSpeed: (Math.random() - 0.5) * 0.6, verts });
+        game.asteroids.push({
+          x, y, vx, vy, r,
+          hp: 5,
+          maxHp: 5,
+          fadeTurnsLeft: fadeTurns,
+          fadeTotal: Math.max(1, fadeTurns || 2),
+          rot: Math.random() * Math.PI * 2,
+          rotSpeed: (Math.random() - 0.5) * 0.6,
+          verts
+        });
       }
 
       function spawnDebris(x, y, shipR, color) {
@@ -507,6 +670,10 @@
         game.orbs = [];
         game.asteroids = [];
         game.debris = [];
+        game.rareDeposits = [];
+        game.baseDeposits = [];
+        game.nextRareTurn = 6;
+        game.upgradeShipTarget = null;
         game.shockwaves = [];
         game.explosions = [];
         game.shipExplosions = [];
@@ -527,7 +694,7 @@
         game.awaitingLastStand = false;
         game.phase = 'aim';
         game.matchStarted = true;
-        game.stats = { turns: 0, shots: 0, shipsDestroyed: 0, shieldsBroken: 0, orbsCollected: 0, ramHits: 0 };
+        game.stats = { turns: 0, shots: 0, shipsDestroyed: 0, shieldsBroken: 0, orbsCollected: 0, ramHits: 0, matchStartTime: performance.now() };
 
         const activeEdges = setupState.playerCount === 2
           ? [0, 1]
@@ -546,6 +713,7 @@
             color: c.color,
             glow: c.glow,
             hp: BASE_MAX_HP,
+            minerals: 0,
             shieldUp: true,
             alive: true,
             botLevel,
@@ -557,12 +725,13 @@
           };
           game.players.push(player);
 
+          spawnBaseDeposit(player, 'left', 0);
           const midAng = (geo.startAngle + geo.endAngle) * 0.5;
           game.ships.push({
             id: `${t.id}-init`,
             owner: player.id,
-            x: geo.bx + Math.cos(midAng) * geo.shieldR,
-            y: geo.by + Math.sin(midAng) * geo.shieldR,
+            x: geo.bx + Math.cos(midAng) * (geo.baseR + (geo.shieldR - geo.baseR) * 0.52),
+            y: geo.by + Math.sin(midAng) * (geo.baseR + (geo.shieldR - geo.baseR) * 0.52),
             vx: 0,
             vy: 0,
             r: game.shipR,
@@ -573,6 +742,8 @@
             pierce: false,
             tripleShot: false,
             homing: false,
+            sniper: false,
+            warp: false,
             acted: false
           });
         });
@@ -608,21 +779,28 @@
         bgCtx.fillStyle = '#050814';
         bgCtx.fillRect(0, 0, bw, bh);
 
-        const neb1 = bgCtx.createRadialGradient(bw * 0.25, bh * 0.3, 10, bw * 0.25, bh * 0.3, Math.max(bw, bh) * 0.55);
-        neb1.addColorStop(0, 'rgba(56, 189, 248, 0.08)');
-        neb1.addColorStop(0.5, 'rgba(99, 102, 241, 0.04)');
+        const neb1 = bgCtx.createRadialGradient(bw * 0.22, bh * 0.28, 10, bw * 0.22, bh * 0.28, Math.max(bw, bh) * 0.58);
+        neb1.addColorStop(0, 'rgba(56, 189, 248, 0.16)');
+        neb1.addColorStop(0.45, 'rgba(99, 102, 241, 0.08)');
         neb1.addColorStop(1, 'rgba(0, 0, 0, 0)');
         bgCtx.fillStyle = neb1;
         bgCtx.fillRect(0, 0, bw, bh);
 
-        const neb2 = bgCtx.createRadialGradient(bw * 0.78, bh * 0.72, 10, bw * 0.78, bh * 0.72, Math.max(bw, bh) * 0.5);
-        neb2.addColorStop(0, 'rgba(168, 85, 247, 0.08)');
-        neb2.addColorStop(0.5, 'rgba(236, 72, 153, 0.03)');
+        const neb2 = bgCtx.createRadialGradient(bw * 0.78, bh * 0.74, 10, bw * 0.78, bh * 0.74, Math.max(bw, bh) * 0.55);
+        neb2.addColorStop(0, 'rgba(168, 85, 247, 0.16)');
+        neb2.addColorStop(0.5, 'rgba(236, 72, 153, 0.07)');
         neb2.addColorStop(1, 'rgba(0, 0, 0, 0)');
         bgCtx.fillStyle = neb2;
         bgCtx.fillRect(0, 0, bw, bh);
 
-        bgCtx.strokeStyle = 'rgba(148, 163, 184, 0.055)';
+        const neb3 = bgCtx.createRadialGradient(bw * 0.5, bh * 0.5, 8, bw * 0.5, bh * 0.5, Math.max(bw, bh) * 0.36);
+        neb3.addColorStop(0, 'rgba(139, 92, 246, 0.12)');
+        neb3.addColorStop(0.5, 'rgba(34, 211, 238, 0.05)');
+        neb3.addColorStop(1, 'rgba(0, 0, 0, 0)');
+        bgCtx.fillStyle = neb3;
+        bgCtx.fillRect(0, 0, bw, bh);
+
+        bgCtx.strokeStyle = 'rgba(125, 211, 252, 0.08)';
         bgCtx.lineWidth = 1;
         for (let gx = 0; gx < bw; gx += GRID_SIZE) {
           bgCtx.beginPath(); bgCtx.moveTo(gx, 0); bgCtx.lineTo(gx, bh); bgCtx.stroke();
@@ -645,6 +823,34 @@
           }
           s.r = game.shipR;
         });
+
+        // Re-anchor base deposits directly to their base's new geometry so they never drift toward center
+        game.baseDeposits.forEach(bd => {
+          const p = game.players.find(pl => pl.id === bd.baseId);
+          if (p) {
+            const pos = getBaseDepositCoords(p, bd.side);
+            bd.x = pos.x;
+            bd.y = pos.y;
+          }
+        });
+
+        // Proportionally rescale rare deposits, floating asteroids, and ship debris on viewport/fullscreen resize
+        if (prevW > 0 && prevH > 0) {
+          const sx = game.width / prevW;
+          const sy = game.height / prevH;
+          game.rareDeposits.forEach(rd => {
+            rd.x = Math.max(rd.r + 8, Math.min(game.width - rd.r - 8, rd.x * sx));
+            rd.y = Math.max(rd.r + 8, Math.min(game.height - rd.r - 8, rd.y * sy));
+          });
+          game.asteroids.forEach(ast => {
+            ast.x *= sx;
+            ast.y *= sy;
+          });
+          game.debris.forEach(deb => {
+            deb.x = Math.max(deb.r + 6, Math.min(game.width - deb.r - 6, deb.x * sx));
+            deb.y = Math.max(deb.r + 6, Math.min(game.height - deb.r - 6, deb.y * sy));
+          });
+        }
       }
 
       function currentPlayer() {
@@ -678,8 +884,7 @@
       }
 
       function canFortifyShipInBuild(ship, player) {
-        if (!ship || !player) return false;
-        return ship.shields < ship.maxShields || isMaxFleetAllShielded(player);
+        return Boolean(ship && player && ship.shields < ship.maxShields);
       }
 
       function beginBuildPhase() {
@@ -694,14 +899,20 @@
           if (s.owner === p.id) s.acted = false;
         });
 
-        // Replenish Mystery Power-Up Orbs on a 4 -> 3 -> 4 -> 3 turn cadence
-        if (game.turnCount >= game.nextOrbTurn) {
-          replenishMysteryOrbs();
-          game.nextOrbTurn += (game.orbCadenceIdx % 2 === 0 ? 3 : 4);
-          game.orbCadenceIdx++;
-        }
-        if (game.turnCount >= 2 && game.turnCount % 2 === 0) {
-          spawnFloatingAsteroid();
+
+        // Advance Base & Rare Mineral Deposit fade-in (2 turns fading -> active on 3rd turn)
+        game.baseDeposits.forEach(bd => {
+          if (bd.fadeTurnsLeft > 0) bd.fadeTurnsLeft--;
+        });
+        game.rareDeposits.forEach(rd => {
+          if (rd.fadeTurnsLeft > 0) rd.fadeTurnsLeft--;
+        });
+        game.asteroids.forEach(ast => {
+          if (ast.fadeTurnsLeft > 0) ast.fadeTurnsLeft--;
+        });
+
+        if (game.turnCount >= game.nextRareTurn && game.rareDeposits.length === 0) {
+          spawnRareDeposit();
         }
 
         // Last-Stand Overdrive check when at 1 HP
@@ -764,16 +975,20 @@
           document.getElementById('win-title').textContent = winner ? `${winner.name} Wins!` : 'Draw!';
           document.getElementById('win-title').style.color = winner ? winner.color : '#FFF';
           const statsEl = document.getElementById('win-stats');
+          const totalSec = Math.max(0, Math.round((performance.now() - (game.stats.matchStartTime || performance.now())) / 1000));
+          const mins = Math.floor(totalSec / 60);
+          const secs = String(totalSec % 60).padStart(2, '0');
           const statItems = [
+            { label: 'Total Game Time', val: `${mins}:${secs}`, wide: true },
             { label: 'Turns', val: game.stats.turns },
             { label: 'Shots Fired', val: game.stats.shots },
             { label: 'Ships Sunk', val: game.stats.shipsDestroyed },
             { label: 'Shields Broken', val: game.stats.shieldsBroken },
-            { label: 'Orbs Grabbed', val: game.stats.orbsCollected },
+            { label: 'Minerals Mined', val: game.stats.mineralsMined || 0 },
             { label: 'Ram Hits', val: game.stats.ramHits }
           ];
           statsEl.innerHTML = statItems.map(st => `
-            <div class="rounded-xl bg-slate-800/80 border border-slate-700/80 px-2.5 py-2 text-center">
+            <div class="${st.wide ? 'col-span-3 ' : ''}rounded-xl bg-slate-800/80 border border-slate-700/80 px-2.5 py-2 text-center">
               <div class="text-lg font-bold text-white">${st.val}</div>
               <div class="text-[10px] uppercase tracking-wider text-slate-400">${st.label}</div>
             </div>
@@ -811,6 +1026,125 @@
       // =========================================================
       // 4. BOT AI
       // =========================================================
+      function maybeBotBuyUpgrades(p, myShips, level) {
+        if (!p || myShips.length === 0 || (p.minerals || 0) < 1) return;
+        if (level === 'easy' && Math.random() > 0.25) return;
+        if (level === 'normal' && Math.random() > 0.72) return;
+
+        const maxBuys = level === 'easy' ? 1 : (level === 'normal' ? 2 : 6);
+        let buys = 0;
+        while ((p.minerals || 0) >= 1 && buys < maxBuys) {
+          const hasAnyWeapon = s => Boolean(s.pierce || s.homing || s.tripleShot);
+          const unweaponed = myShips.filter(s => !hasAnyWeapon(s));
+
+          if (level === 'hard') {
+            // Hard Bot plays like a pro: save for Pierce (5 💎) when close, otherwise max Range/Shields & equip Homing/Triple
+            if (p.minerals >= 5 && unweaponed.length > 0 && !myShips.some(s => s.pierce)) {
+              const sniperPick = unweaponed.sort((a, b) => maxBoxesForShip(b) - maxBoxesForShip(a))[0];
+              p.minerals -= 5;
+              sniperPick.pierce = true;
+              spawnParticles(sniperPick.x, sniperPick.y, '#C084FC', 14);
+              Sound.charge();
+              buys++;
+              continue;
+            }
+            // Hold minerals for Pierce once at 3-4 minerals if no ship has Pierce yet
+            if (p.minerals >= 3 && p.minerals < 5 && !myShips.some(s => s.pierce) && unweaponed.length > 0) {
+              break;
+            }
+            const lowRange = myShips.slice().sort((a, b) => (a.rangeBonus || 0) - (b.rangeBonus || 0))[0];
+            if (lowRange && (lowRange.rangeBonus || 0) < 2) {
+              p.minerals -= 1;
+              lowRange.rangeBonus = (lowRange.rangeBonus || 0) + 1;
+              spawnParticles(lowRange.x, lowRange.y, '#FACC15', 10);
+              Sound.upgrade();
+              buys++;
+              continue;
+            }
+            const lowShield = myShips.filter(s => s.maxShields < 5).sort((a, b) => a.maxShields - b.maxShields)[0];
+            if (lowShield && lowShield.maxShields < 3) {
+              p.minerals -= 1;
+              lowShield.maxShields = Math.min(5, lowShield.maxShields + 1);
+              lowShield.shields = Math.min(lowShield.maxShields, lowShield.shields + 1);
+              spawnParticles(lowShield.x, lowShield.y, '#34D399', 10);
+              Sound.fortify();
+              buys++;
+              continue;
+            }
+            if (unweaponed.length > 0) {
+              const wTarget = unweaponed[0];
+              p.minerals -= 1;
+              if (Math.random() < 0.55) wTarget.homing = true;
+              else wTarget.tripleShot = true;
+              spawnParticles(wTarget.x, wTarget.y, '#22D3EE', 12);
+              Sound.charge();
+              buys++;
+              continue;
+            }
+            if (lowShield) {
+              p.minerals -= 1;
+              lowShield.maxShields = Math.min(5, lowShield.maxShields + 1);
+              lowShield.shields = Math.min(lowShield.maxShields, lowShield.shields + 1);
+              spawnParticles(lowShield.x, lowShield.y, '#34D399', 10);
+              Sound.fortify();
+              buys++;
+              continue;
+            }
+            break;
+          }
+
+          if (level === 'normal') {
+            if (p.minerals >= 5 && unweaponed.length > 0 && Math.random() < 0.45) {
+              const target = unweaponed[0];
+              p.minerals -= 5;
+              target.pierce = true;
+              spawnParticles(target.x, target.y, '#C084FC', 12);
+              Sound.charge();
+              buys++;
+              continue;
+            }
+            const pick = myShips[Math.floor(Math.random() * myShips.length)];
+            const roll = Math.random();
+            if (roll < 0.38 && pick.maxShields < 5) {
+              p.minerals -= 1;
+              pick.maxShields = Math.min(5, pick.maxShields + 1);
+              pick.shields = Math.min(pick.maxShields, pick.shields + 1);
+              spawnParticles(pick.x, pick.y, '#34D399', 10);
+              Sound.fortify();
+            } else if (roll < 0.72) {
+              p.minerals -= 1;
+              pick.rangeBonus = (pick.rangeBonus || 0) + 1;
+              spawnParticles(pick.x, pick.y, '#FACC15', 10);
+              Sound.upgrade();
+            } else if (!hasAnyWeapon(pick)) {
+              p.minerals -= 1;
+              if (Math.random() < 0.5) pick.homing = true;
+              else pick.tripleShot = true;
+              spawnParticles(pick.x, pick.y, '#22D3EE', 10);
+              Sound.charge();
+            } else {
+              break;
+            }
+            buys++;
+            continue;
+          }
+
+          // Easy bot: simple occasional shield or range buy
+          const easyPick = myShips[Math.floor(Math.random() * myShips.length)];
+          if (easyPick.maxShields < 5 && Math.random() < 0.5) {
+            p.minerals -= 1;
+            easyPick.maxShields = Math.min(5, easyPick.maxShields + 1);
+            easyPick.shields = Math.min(easyPick.maxShields, easyPick.shields + 1);
+            Sound.fortify();
+          } else {
+            p.minerals -= 1;
+            easyPick.rangeBonus = (easyPick.rangeBonus || 0) + 1;
+            Sound.upgrade();
+          }
+          buys++;
+        }
+      }
+
       function maybeRunBotTurn() {
         const p = currentPlayer();
         if (!p || !p.alive || !p.isBot || game.phase !== 'aim' || game.awaitingLastStand) return;
@@ -860,7 +1194,8 @@
             return;
           }
 
-          // Phase 2 (Easy / Normal / Hard Bot Strategy)
+          // Phase 2 (Easy / Normal / Hard Bot Strategy + Mineral Upgrades)
+          maybeBotBuyUpgrades(p, myShips, level);
           const ready = myShips.find(s => !s.acted);
           if (!ready) {
             advancePlayer();
@@ -930,20 +1265,22 @@
             return;
           }
 
-          // 3. Grab Mystery Power-Up Orbs
-          if (game.orbs.length > 0) {
-            const orbCandidates = game.orbs
-              .map(o => ({ orb: o, dist: Math.hypot(o.x - ready.x, o.y - ready.y) }))
-              .filter(item => item.dist <= reach * (level === 'hard' ? 1.35 : 1.08))
-              .sort((a, b) => a.dist - b.dist);
+          // 3. Mine active Mineral Deposits (Rare, Base, Floating Asteroid, or Ship Husk)
+          const mineCandidates = [
+            ...game.rareDeposits.filter(rd => rd.fadeTurnsLeft === 0).map(rd => ({ x: rd.x, y: rd.y, prio: 3, dist: Math.hypot(rd.x - ready.x, rd.y - ready.y) })),
+            ...game.baseDeposits.filter(bd => bd.fadeTurnsLeft === 0).map(bd => ({ x: bd.x, y: bd.y, prio: bd.baseId === p.id ? 2 : 1, dist: Math.hypot(bd.x - ready.x, bd.y - ready.y) })),
+            ...game.asteroids.filter(a => (a.fadeTurnsLeft || 0) === 0).map(a => ({ x: a.x, y: a.y, prio: 2, dist: Math.hypot(a.x - ready.x, a.y - ready.y) })),
+            ...game.debris.map(deb => ({ x: deb.x, y: deb.y, prio: 1, dist: Math.hypot(deb.x - ready.x, deb.y - ready.y) }))
+          ].filter(m => m.dist <= reach * 1.05).sort((a, b) => (b.prio - a.prio) || (a.dist - b.dist));
 
-            if (orbCandidates.length > 0) {
-              const chosen = orbCandidates[0];
-              const ang = Math.atan2(chosen.orb.y - ready.y, chosen.orb.x - ready.x);
-              const pwr = Math.min(1.0, Math.max(0.45, chosen.dist / reach));
-              launchShip(ready, ang, pwr);
-              return;
-            }
+          const mineChance = level === 'hard' ? 0.92 : 0.62;
+          if (mineCandidates.length > 0 && Math.random() < mineChance) {
+            const m = mineCandidates[0];
+            const jitter = level === 'hard' ? 0.02 : 0.06;
+            const ang = Math.atan2(m.y - ready.y, m.x - ready.x) + (Math.random() - 0.5) * jitter;
+            const pwr = Math.min(1.0, Math.max(0.55, m.dist / reach));
+            fireDisk(ready, ang, pwr);
+            return;
           }
 
           // 4. Advance toward target enemy base
@@ -985,6 +1322,8 @@
           pierce: false,
           tripleShot: false,
           homing: false,
+          sniper: false,
+          warp: false,
           acted: false
         });
         Sound.spawn();
@@ -1011,6 +1350,24 @@
       }
 
       function launchShip(ship, angle, powerNorm) {
+        if (ship.warp) {
+          ship.warp = false;
+          const warpDist = Math.hypot(game.width, game.height) * 0.65 * Math.max(0.2, powerNorm);
+          const nx = Math.max(ship.r + 8, Math.min(game.width - ship.r - 8, ship.x + Math.cos(angle) * warpDist));
+          const ny = Math.max(ship.r + 8, Math.min(game.height - ship.r - 8, ship.y + Math.sin(angle) * warpDist));
+          spawnExplosion(ship.x, ship.y, '#E879F9', false);
+          ship.x = nx;
+          ship.y = ny;
+          ship.vx = 0;
+          ship.vy = 0;
+          ship.angle = angle;
+          ship.acted = true;
+          game.armedShipId = null;
+          spawnExplosion(ship.x, ship.y, '#22D3EE', false);
+          Sound.charge();
+          afterLaunchOrFire(ship.owner);
+          return;
+        }
         const maxDist = maxBoxesForShip(ship) * GRID_SIZE;
         const pwr = Math.max(0.22, powerNorm);
         const speed = maxDist * 5.2 * pwr;
@@ -1064,24 +1421,35 @@
       }
 
       function fireDisk(ship, angle, powerNorm) {
-        const maxDist = maxBoxesForShip(ship) * GRID_SIZE;
-        const speed = maxDist * 6.0 * Math.max(0.25, powerNorm);
-        const startDist = ship.r + game.diskR + 4;
+        let maxDist = maxBoxesForShip(ship) * GRID_SIZE;
         const isPierce = Boolean(ship.pierce);
         const isTriple = Boolean(ship.tripleShot);
         const isHoming = Boolean(ship.homing);
+        const isSniper = Boolean(ship.sniper);
         ship.pierce = false;
         ship.tripleShot = false;
         ship.homing = false;
+        ship.sniper = false;
+        if (isSniper) {
+          maxDist = Math.max(maxDist, Math.hypot(game.width, game.height) * 1.15);
+        }
+        const pwr = isSniper ? Math.max(0.45, powerNorm) : Math.max(0.25, powerNorm);
+        const speed = maxDist * 6.0 * pwr;
+        const shotDist = speed / 6.0;
+        const startDist = ship.r + game.diskR + 4;
         game.stats.shots++;
         const shotAngles = isTriple ? [angle - 0.22, angle, angle + 0.22] : [angle];
         shotAngles.forEach(a => {
+          const sx = ship.x + Math.cos(a) * startDist;
+          const sy = ship.y + Math.sin(a) * startDist;
           game.disks.push({
             owner: ship.owner,
-            x: ship.x + Math.cos(a) * startDist,
-            y: ship.y + Math.sin(a) * startDist,
+            x: sx,
+            y: sy,
             vx: Math.cos(a) * speed,
             vy: Math.sin(a) * speed,
+            endX: sx + Math.cos(a) * shotDist,
+            endY: sy + Math.sin(a) * shotDist,
             r: game.diskR,
             pierce: isPierce,
             homing: isHoming,
@@ -1253,8 +1621,9 @@
 
         for (let i = game.asteroids.length - 1; i >= 0; i--) {
           const ast = game.asteroids[i];
-          ast.x += ast.vx * dt;
-          ast.y += ast.vy * dt;
+          if ((ast.fadeTurnsLeft || 0) === 0) {
+            // Asteroids are static
+          }
           ast.rot += ast.rotSpeed * dt;
           if (ast.x < -ast.r * 3 || ast.x > w + ast.r * 3 || ast.y < -ast.r * 3 || ast.y > h + ast.r * 3) {
             game.asteroids.splice(i, 1);
@@ -1297,13 +1666,20 @@
           if (s.y - s.r < 0) { s.y = s.r; if (Math.abs(s.vy) > 20) Sound.bounce(); s.vy = Math.abs(s.vy) * 0.95; }
           if (s.y + s.r > h) { s.y = h - s.r; if (Math.abs(s.vy) > 20) Sound.bounce(); s.vy = -Math.abs(s.vy) * 0.95; }
 
-          // Collect Mystery Power-Up Orbs
-          for (let oi = game.orbs.length - 1; oi >= 0; oi--) {
-            const orb = game.orbs[oi];
-            if (Math.hypot(s.x - orb.x, s.y - orb.y) <= s.r + orb.r) {
-              game.stats.orbsCollected++;
-              grantRandomPowerUp(s, orb);
-              game.orbs.splice(oi, 1);
+          // Collect Active Rare Mineral Deposits (fadeTurnsLeft === 0)
+          for (let ri = game.rareDeposits.length - 1; ri >= 0; ri--) {
+            const rd = game.rareDeposits[ri];
+            if (rd.fadeTurnsLeft === 0 && Math.hypot(s.x - rd.x, s.y - rd.y) <= s.r + rd.r) {
+              const owner = game.players.find(p => p.id === s.owner);
+              if (owner) {
+                owner.minerals = (owner.minerals || 0) + rd.val;
+                game.stats.mineralsMined = (game.stats.mineralsMined || 0) + rd.val;
+                announceCenter(`${owner.name} Rare Haul!`, '#FACC15', `+${rd.val} 💎 Minerals`);
+              }
+              spawnExplosion(rd.x, rd.y, '#FACC15', false);
+              Sound.upgrade();
+              game.rareDeposits.splice(ri, 1);
+              game.nextRareTurn = game.turnCount + 6;
             }
           }
 
@@ -1327,8 +1703,9 @@
             }
           });
 
-          // Bounce off floating asteroids
+          // Bounce off active floating asteroids
           game.asteroids.forEach(ast => {
+            if ((ast.fadeTurnsLeft || 0) > 0) return;
             const dx = s.x - ast.x;
             const dy = s.y - ast.y;
             const dist = Math.hypot(dx, dy);
@@ -1409,28 +1786,35 @@
         for (let i = game.disks.length - 1; i >= 0; i--) {
           const d = game.disks[i];
           if (d.homing) {
+            const lockRadius = GRID_SIZE * 3;
             let bestTarget = null;
             let bestDist = Infinity;
             game.ships.forEach(s => {
               if (s.owner !== d.owner) {
-                const dist = Math.hypot(s.x - d.x, s.y - d.y);
-                if (dist < bestDist) { bestDist = dist; bestTarget = { x: s.x, y: s.y }; }
+                const distToEnd = Math.hypot(s.x - (d.endX ?? d.x), s.y - (d.endY ?? d.y));
+                const distToShot = Math.hypot(s.x - d.x, s.y - d.y);
+                if (distToEnd <= lockRadius || distToShot <= lockRadius) {
+                  if (distToShot < bestDist) { bestDist = distToShot; bestTarget = { x: s.x, y: s.y }; }
+                }
               }
             });
             if (!bestTarget) {
               game.players.forEach(p => {
                 if (p.alive && p.id !== d.owner) {
-                  const dist = Math.hypot(p.bx - d.x, p.by - d.y);
-                  if (dist < bestDist) { bestDist = dist; bestTarget = { x: p.bx, y: p.by }; }
+                  const distToEnd = Math.hypot(p.bx - (d.endX ?? d.x), p.by - (d.endY ?? d.y)) - p.baseR;
+                  const distToShot = Math.hypot(p.bx - d.x, p.by - d.y) - p.baseR;
+                  if (distToEnd <= lockRadius || distToShot <= lockRadius) {
+                    if (distToShot < bestDist) { bestDist = distToShot; bestTarget = { x: p.bx, y: p.by }; }
+                  }
                 }
               });
             }
             if (bestTarget) {
-              const spd = Math.hypot(d.vx, d.vy);
+              const spd = Math.max(Math.hypot(d.vx, d.vy), 260);
               const curAng = Math.atan2(d.vy, d.vx);
               const targetAng = Math.atan2(bestTarget.y - d.y, bestTarget.x - d.x);
               const diff = Math.atan2(Math.sin(targetAng - curAng), Math.cos(targetAng - curAng));
-              const maxTurn = 3.0 * dt;
+              const maxTurn = 7.5 * dt;
               const newAng = curAng + Math.max(-maxTurn, Math.min(maxTurn, diff));
               d.vx = Math.cos(newAng) * spd;
               d.vy = Math.sin(newAng) * spd;
@@ -1440,9 +1824,6 @@
           if (!d.trail) d.trail = [];
           d.trail.push({ x: d.x, y: d.y });
           if (d.trail.length > 7) d.trail.shift();
-
-
-
           d.x += d.vx * dt;
           d.y += d.vy * dt;
           if (Math.random() < 0.65) {
@@ -1477,13 +1858,70 @@
             continue;
           }
 
-          // Laser plasma shot blows up derelict ship debris in 1 hit!
+          // Shoot Active Base Mineral Deposits (+1 💎 per hit until exhausted -> fades in on opposite side)
+          let hitBaseDep = false;
+          for (let bi = game.baseDeposits.length - 1; bi >= 0; bi--) {
+            const bd = game.baseDeposits[bi];
+            if (bd.fadeTurnsLeft === 0 && Math.hypot(d.x - bd.x, d.y - bd.y) <= bd.r + d.r) {
+              const owner = game.players.find(p => p.id === d.owner);
+              if (owner) {
+                owner.minerals = (owner.minerals || 0) + 1;
+                game.stats.mineralsMined = (game.stats.mineralsMined || 0) + 1;
+                announceCenter(`${owner.name} Mined!`, '#38BDF8', '+1 💎 Mineral');
+              }
+              bd.hp = (bd.hp ?? 5) - 1;
+              Sound.upgrade();
+              if (bd.hp <= 0) {
+                spawnExplosion(bd.x, bd.y, '#38BDF8', false);
+                const homeBase = game.players.find(p => p.id === bd.baseId);
+                const nextSide = bd.side === 'left' ? 'right' : 'left';
+                game.baseDeposits.splice(bi, 1);
+                if (homeBase && homeBase.alive) {
+                  spawnBaseDeposit(homeBase, nextSide, 2);
+                }
+              } else {
+                spawnParticles(d.x, d.y, '#38BDF8', 12);
+              }
+              hitBaseDep = true;
+              break;
+            }
+          }
+          if (hitBaseDep) { game.disks.splice(i, 1); continue; }
+
+          // Shoot Active Rare Mineral Deposits (+10 💎)
+          let hitRare = false;
+          for (let ri = game.rareDeposits.length - 1; ri >= 0; ri--) {
+            const rd = game.rareDeposits[ri];
+            if (rd.fadeTurnsLeft === 0 && Math.hypot(d.x - rd.x, d.y - rd.y) <= rd.r + d.r) {
+              const owner = game.players.find(p => p.id === d.owner);
+              if (owner) {
+                owner.minerals = (owner.minerals || 0) + rd.val;
+                game.stats.mineralsMined = (game.stats.mineralsMined || 0) + rd.val;
+                announceCenter(`${owner.name} Rare Haul!`, '#FACC15', `+${rd.val} 💎 Minerals`);
+              }
+              spawnExplosion(rd.x, rd.y, '#FACC15', false);
+              Sound.upgrade();
+              game.rareDeposits.splice(ri, 1);
+              game.nextRareTurn = game.turnCount + 6;
+              hitRare = true;
+              break;
+            }
+          }
+          if (hitRare) { game.disks.splice(i, 1); continue; }
+
+          // Shoot Destroyed Ship Husk Mineral Deposit (+1 💎)
           let hitDebris = false;
           for (let di = game.debris.length - 1; di >= 0; di--) {
             const deb = game.debris[di];
             if (Math.hypot(d.x - deb.x, d.y - deb.y) <= deb.r + d.r) {
-              spawnExplosion(deb.x, deb.y, deb.color || '#FB923C', false);
-              Sound.destroy();
+              const owner = game.players.find(p => p.id === d.owner);
+              if (owner) {
+                owner.minerals = (owner.minerals || 0) + 1;
+                game.stats.mineralsMined = (game.stats.mineralsMined || 0) + 1;
+                announceCenter(`${owner.name} Salvaged!`, '#22D3EE', '+1 💎 Mineral');
+              }
+              spawnExplosion(deb.x, deb.y, '#22D3EE', false);
+              Sound.upgrade();
               game.debris.splice(di, 1);
               hitDebris = true;
               break;
@@ -1494,30 +1932,33 @@
             continue;
           }
 
-          // Bounce disks off floating asteroids
-          let astBounced = false;
-          for (const ast of game.asteroids) {
-            const dx = d.x - ast.x;
-            const dy = d.y - ast.y;
-            const dist = Math.hypot(dx, dy);
-            const minDist = ast.r + d.r;
-            if (dist > 0 && dist < minDist) {
-              const nx = dx / dist;
-              const ny = dy / dist;
-              d.x = ast.x + nx * minDist;
-              d.y = ast.y + ny * minDist;
-              const dot = d.vx * nx + d.vy * ny;
-              if (dot < 0) {
-                d.vx -= 2 * dot * nx;
-                d.vy -= 2 * dot * ny;
-                d.bounces++;
-                astBounced = true;
-                game.shake = Math.max(game.shake, 4.5);
-                Sound.bounce();
+          // Shoot Active Floating Asteroids (+1 💎 per hit until exhausted -> new one fades in on your side in 2 turns)
+          let hitAst = false;
+          for (let ai = game.asteroids.length - 1; ai >= 0; ai--) {
+            const ast = game.asteroids[ai];
+            if ((ast.fadeTurnsLeft || 0) === 0 && Math.hypot(d.x - ast.x, d.y - ast.y) <= ast.r + d.r) {
+              const owner = game.players.find(p => p.id === d.owner);
+              if (owner) {
+                owner.minerals = (owner.minerals || 0) + 1;
+                game.stats.mineralsMined = (game.stats.mineralsMined || 0) + 1;
+                announceCenter(`${owner.name} Mined!`, '#38BDF8', '+1 💎 Mineral');
               }
+              ast.hp = (ast.hp ?? 5) - 1;
+              Sound.upgrade();
+              if (ast.hp <= 0) {
+                spawnExplosion(ast.x, ast.y, '#38BDF8', false);
+                game.asteroids.splice(ai, 1);
+                if (owner && owner.alive) {
+                  spawnFloatingAsteroid(owner, 2);
+                }
+              } else {
+                spawnParticles(d.x, d.y, '#38BDF8', 12);
+              }
+              hitAst = true;
+              break;
             }
           }
-          if (astBounced && d.bounces > 3) { game.disks.splice(i, 1); continue; }
+          if (hitAst) { game.disks.splice(i, 1); continue; }
 
           const hitShipIdx = game.ships.findIndex(s => s.owner !== d.owner && Math.hypot(s.x - d.x, s.y - d.y) <= (s.shields > 0 && !d.pierce ? s.r + 5 * s.shields : s.r) + d.r);
           if (hitShipIdx !== -1) {
@@ -1633,6 +2074,39 @@
         }
       }
 
+      function drawPieTimer(cx, cy, r, turnsLeft, totalTurns, sliceColor) {
+        const total = Math.max(1, totalTurns || 2);
+        const rem = Math.max(0, Math.min(total, turnsLeft));
+        if (rem <= 0) return;
+        ctx.save();
+        // Faint backing circle
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.45)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+
+        // Remaining pie slices (clockwise from 12 o'clock)
+        const startBase = -Math.PI * 0.5;
+        const step = (Math.PI * 2) / total;
+        for (let k = 0; k < rem; k++) {
+          const a0 = startBase + k * step;
+          const a1 = a0 + step;
+          ctx.beginPath();
+          ctx.moveTo(cx, cy);
+          ctx.arc(cx, cy, r - 1, a0, a1);
+          ctx.closePath();
+          ctx.fillStyle = sliceColor;
+          ctx.fill();
+          ctx.strokeStyle = '#0F172A';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // =========================================================
       // 7. RENDERING
       // =========================================================
@@ -1657,45 +2131,127 @@
           ctx.translate((Math.random() - 0.5) * game.shake * 2, (Math.random() - 0.5) * game.shake * 2);
         }
 
-        // Twinkling multi-depth starfield
+        // Twinkling multi-depth colored starfield with soft glow halos
+        const starTints = ['255,255,255', '186,230,253', '233,213,255', '254,240,138'];
         game.stars.forEach((st, idx) => {
-          const tw = 0.65 + 0.35 * Math.sin(timestamp * 0.0025 + idx * 1.7);
-          ctx.fillStyle = `rgba(255,255,255,${(st.a * tw).toFixed(3)})`;
+          const tw = 0.6 + 0.4 * Math.sin(timestamp * 0.0028 + idx * 1.7);
+          const sx = st.x * w;
+          const sy = st.y * h;
+          const tint = starTints[idx % starTints.length];
+          const alpha = st.a * tw;
+          if (st.r > 1.75) {
+            ctx.fillStyle = `rgba(${tint},${(alpha * 0.22).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(sx, sy, st.r * 3.0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.fillStyle = `rgba(${tint},${alpha.toFixed(3)})`;
           ctx.beginPath();
-          ctx.arc(st.x * w, st.y * h, st.r, 0, Math.PI * 2);
+          ctx.arc(sx, sy, st.r, 0, Math.PI * 2);
           ctx.fill();
         });
 
-        // Mystery Power-Up Orbs
-        game.orbs.forEach(orb => {
-          const glow = 1 + Math.sin(timestamp * 0.006 + orb.pulse) * 0.2;
-          const hue = (timestamp * 0.09 + orb.pulse * 60) % 360;
+        // Permanent Alternating Base Mineral Deposits (+5 💎)
+        game.baseDeposits.forEach(bd => {
+          const isReady = bd.fadeTurnsLeft === 0;
+          const alpha = bd.fadeTurnsLeft >= 2 ? 0.28 : (bd.fadeTurnsLeft === 1 ? 0.62 : 1.0);
+          if (isReady) {
+            const bPulse = 1 + 0.12 * Math.sin(timestamp * 0.005 + bd.x);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const bGlow = ctx.createRadialGradient(bd.x, bd.y, bd.r * 0.2, bd.x, bd.y, bd.r * 2.1 * bPulse);
+            bGlow.addColorStop(0, 'rgba(56, 189, 248, 0.32)');
+            bGlow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+            ctx.fillStyle = bGlow;
+            ctx.beginPath();
+            ctx.arc(bd.x, bd.y, bd.r * 2.1 * bPulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
           ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(bd.x, bd.y);
+          ctx.rotate(bd.rot + timestamp * 0.0006);
           ctx.beginPath();
-          ctx.arc(orb.x, orb.y, orb.r * 1.95 * glow, 0, Math.PI * 2);
-          ctx.fillStyle = `hsla(${hue}, 90%, 60%, 0.22)`;
+          bd.verts.forEach((v, idx) => idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+          ctx.closePath();
+          ctx.fillStyle = isReady ? '#0E7490' : '#1E293B';
           ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(orb.x, orb.y, orb.r, 0, Math.PI * 2);
-          ctx.fillStyle = '#0F172A';
-          ctx.shadowColor = `hsl(${hue}, 95%, 65%)`;
-          ctx.shadowBlur = 0;
-          ctx.fill();
-          ctx.lineWidth = 2.5;
-          ctx.strokeStyle = `hsl(${hue}, 95%, 68%)`;
+          ctx.lineWidth = isReady ? 2.2 : 1.6;
+          if (!isReady) ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = '#38BDF8';
           ctx.stroke();
-
-          ctx.shadowBlur = 0;
-          ctx.fillStyle = '#FFFFFF';
-          ctx.font = 'bold 11px Fredoka, sans-serif';
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          ctx.fillText('?', orb.x, orb.y + 0.5);
+          ctx.setLineDash([]);
+          ctx.fillStyle = '#BAE6FD';
+          ctx.beginPath();
+          ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+          ctx.fill();
           ctx.restore();
+
+          if (isReady) {
+            ctx.save();
+            ctx.font = 'bold 10px Fredoka, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#BAE6FD';
+            ctx.fillText(`💎 ${bd.hp ?? 5}/${bd.maxHp ?? 5}`, bd.x, bd.y - bd.r - 6);
+            ctx.restore();
+          } else {
+            drawPieTimer(bd.x, bd.y - bd.r - 11, 8, bd.fadeTurnsLeft, bd.fadeTotal || 2, '#38BDF8');
+          }
         });
 
-        // Solid Ship Debris
+        // Rare Center-Line Mineral Deposits (Fade in over 2 turns -> active on 3rd turn)
+        game.rareDeposits.forEach(rd => {
+          const isReady = rd.fadeTurnsLeft === 0;
+          const alpha = rd.fadeTurnsLeft >= 2 ? 0.28 : (rd.fadeTurnsLeft === 1 ? 0.62 : 1.0);
+          if (isReady) {
+            const rPulse = 1 + 0.16 * Math.sin(timestamp * 0.006);
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const rGlow = ctx.createRadialGradient(rd.x, rd.y, rd.r * 0.2, rd.x, rd.y, rd.r * 2.4 * rPulse);
+            rGlow.addColorStop(0, 'rgba(250, 204, 21, 0.42)');
+            rGlow.addColorStop(0.5, 'rgba(56, 189, 248, 0.18)');
+            rGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = rGlow;
+            ctx.beginPath();
+            ctx.arc(rd.x, rd.y, rd.r * 2.4 * rPulse, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
+          }
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.translate(rd.x, rd.y);
+          ctx.rotate(rd.rot + timestamp * (isReady ? 0.0012 : 0.0004));
+          ctx.beginPath();
+          rd.verts.forEach((v, idx) => idx === 0 ? ctx.moveTo(v.x, v.y) : ctx.lineTo(v.x, v.y));
+          ctx.closePath();
+          ctx.fillStyle = isReady ? '#0E7490' : '#1E293B';
+          ctx.fill();
+          ctx.lineWidth = isReady ? 2.6 : 1.8;
+          if (!isReady) ctx.setLineDash([5, 4]);
+          ctx.strokeStyle = isReady ? '#FACC15' : '#67E8F9';
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = isReady ? '#FEF08A' : '#A5F3FC';
+          ctx.beginPath();
+          ctx.arc(0, 0, isReady ? 5 : 3.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+
+          if (isReady) {
+            ctx.save();
+            ctx.font = 'bold 11px Fredoka, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#FEF08A';
+            ctx.fillText('💎 +4', rd.x, rd.y - rd.r - 8);
+            ctx.restore();
+          } else {
+            drawPieTimer(rd.x, rd.y - rd.r - 12, 9, rd.fadeTurnsLeft, rd.fadeTotal || 2, '#FACC15');
+          }
+        });
+
+        // Solid Ship Debris (Mineral Husks: +1 💎)
         game.debris.forEach(deb => {
           ctx.save();
           ctx.translate(deb.x, deb.y);
@@ -1720,9 +2276,14 @@
           ctx.restore();
         });
 
-        // Floating 3D-Shaded Asteroids
+        // Floating 3D-Shaded Asteroids (Multi-hit: +1 💎 per hit until exhausted)
         game.asteroids.forEach(ast => {
+          const ft = ast.fadeTurnsLeft || 0;
+          const ftTotal = ast.fadeTotal || 2;
+          const isReady = ft === 0;
+          const alpha = isReady ? 1.0 : Math.max(0.28, 1 - (ft / (ftTotal + 0.4)));
           ctx.save();
+          ctx.globalAlpha = alpha;
           ctx.translate(ast.x, ast.y);
           ctx.rotate(ast.rot);
           ctx.beginPath();
@@ -1734,19 +2295,33 @@
           aGrad.addColorStop(1, '#0F172A');
           ctx.fillStyle = aGrad;
           ctx.fill();
-          ctx.strokeStyle = 'rgba(203, 213, 225, 0.55)';
+          if (!isReady) ctx.setLineDash([4, 4]);
+          ctx.strokeStyle = isReady ? 'rgba(203, 213, 225, 0.55)' : '#38BDF8';
           ctx.lineWidth = 1.6;
           ctx.stroke();
+          ctx.setLineDash([]);
 
-          // Crater details
-          ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+          // Cyan-Gold Mineral Veins
+          ctx.fillStyle = '#38BDF8';
           ctx.beginPath();
-          ctx.arc(-ast.r * 0.22, ast.r * 0.15, ast.r * 0.24, 0, Math.PI * 2);
+          ctx.arc(-ast.r * 0.22, ast.r * 0.15, ast.r * 0.22, 0, Math.PI * 2);
           ctx.fill();
+          ctx.fillStyle = '#FACC15';
           ctx.beginPath();
           ctx.arc(ast.r * 0.26, -ast.r * 0.2, ast.r * 0.16, 0, Math.PI * 2);
           ctx.fill();
           ctx.restore();
+
+          if (isReady) {
+            ctx.save();
+            ctx.font = 'bold 10px Fredoka, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#BAE6FD';
+            ctx.fillText(`💎 ${ast.hp ?? 5}/${ast.maxHp ?? 5}`, ast.x, ast.y - ast.r - 6);
+            ctx.restore();
+          } else {
+            drawPieTimer(ast.x, ast.y - ast.r - 11, 8, ft, ftTotal, '#38BDF8');
+          }
         });
 
         // Base Shockwave Rings
@@ -1788,6 +2363,17 @@
             ctx.closePath();
             ctx.fillStyle = shGrad;
             ctx.fill();
+            ctx.restore();
+
+            // Wide soft additive outer glow halo (zero shadowBlur cost)
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.beginPath();
+            ctx.arc(p.bx, p.by, p.shieldR, p.startAngle, p.endAngle);
+            ctx.strokeStyle = p.color;
+            ctx.globalAlpha = isTurn ? 0.28 : 0.16;
+            ctx.lineWidth = isTurn ? 14 : 10;
+            ctx.stroke();
             ctx.restore();
 
             // Outer glowing plasma rim + inner bright filament
@@ -1978,7 +2564,8 @@
           } else {
             ctx.font = 'bold 13px Fredoka, sans-serif';
             ctx.fillStyle = '#F8FAFC';
-            ctx.fillText(`♥${p.hp}`, lx, ly);
+            ctx.font = 'bold 11px Fredoka, sans-serif';
+            ctx.fillText(`♥${p.hp} 💎${p.minerals || 0}`, lx, ly);
           }
           ctx.restore();
         });
@@ -2126,6 +2713,16 @@
             ctx.shadowBlur = 0;
             ctx.lineWidth = 2.2;
             ctx.setLineDash([6, 3]);
+            ctx.stroke();
+            ctx.restore();
+          }
+          if (s.sniper) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.arc(0, 0, s.r + 3, 0, Math.PI * 2);
+            ctx.strokeStyle = '#F472B6';
+            ctx.lineWidth = 2.2;
+            ctx.setLineDash([3, 5]);
             ctx.stroke();
             ctx.restore();
           }
@@ -2439,6 +3036,12 @@
           ctx.rotate(ang);
           ctx.globalCompositeOperation = 'lighter';
 
+          // Soft wide additive bloom halo
+          ctx.fillStyle = boltColor + '33';
+          ctx.beginPath();
+          ctx.arc(0, 0, mr * 2.4 * flicker, 0, Math.PI * 2);
+          ctx.fill();
+
           // Outer plasma energy aura + tapered tail
           const pGrad = ctx.createLinearGradient(-mr * 3.0 * flicker, 0, mr * 1.6, 0);
           pGrad.addColorStop(0, 'rgba(0,0,0,0)');
@@ -2554,6 +3157,7 @@
           if (s.tripleShot) lines.push({ text: '⚡ Triple Shot (3-way spread)', color: '#FB923C' });
           if (s.homing) lines.push({ text: '🎯 Homing Missile (tracks foes)', color: '#22D3EE' });
           if (s.pierce) lines.push({ text: '💜 Pierce Shot (ignores shields)', color: '#C084FC' });
+          if (s.sniper) lines.push({ text: '🔭 Sniper (map-wide next shot)', color: '#F472B6' });
           if (s.maxShields >= 2) lines.push({ text: `🛡️ Shield Up (max ${s.maxShields} shields)`, color: '#34D399' });
           if ((s.rangeBonus || 0) > 0) lines.push({ text: `🚀 Range Boost (+${s.rangeBonus} range)`, color: '#FACC15' });
           if (lines.length === 0) lines.push({ text: 'No active power-ups', color: '#94A3B8' });
@@ -2648,11 +3252,58 @@
         return { x: e.clientX - rect.left, y: e.clientY - rect.top };
       }
 
+      function openShipUpgradeModal(ship) {
+        const owner = game.players.find(p => p.id === ship.owner);
+        if (!owner || owner.isBot) return;
+        game.upgradeShipTarget = ship;
+        game.aim = null;
+        game.inspectShip = null;
+        refreshUpgradeModal();
+        document.getElementById('upgrade-modal').classList.remove('hidden');
+      }
+
+      function refreshUpgradeModal() {
+        const ship = game.upgradeShipTarget;
+        if (!ship) return;
+        const owner = game.players.find(p => p.id === ship.owner);
+        if (!owner) return;
+        const mins = owner.minerals || 0;
+        document.getElementById('upg-title').textContent = `${owner.name} Ship Upgrades`;
+        document.getElementById('upg-stats').textContent = `🛡️ ${ship.shields}/${ship.maxShields}  •  📏 ${maxBoxesForShip(ship)} Range`;
+        document.getElementById('upg-minerals').textContent = `💎 ${mins}`;
+        const equippedWeapon = ship.pierce ? '💜 Pierce' : (ship.homing ? '🎯 Homing' : (ship.tripleShot ? '⚡ Triple Shot' : null));
+        document.getElementById('upg-weapon-status').textContent = equippedWeapon ? `Equipped: ${equippedWeapon}` : 'Empty';
+        document.getElementById('upg-active').textContent = equippedWeapon
+          ? `Weapon Slot filled (${equippedWeapon}) — upgrade Shields or Range anytime.`
+          : 'Pick 1 mod for your Weapon Slot (Pierce costs 5 💎).';
+
+        const costs = { shield: 1, range: 1, homing: 1, triple: 1, pierce: 5 };
+        const hasWeapon = Boolean(ship.pierce || ship.homing || ship.tripleShot);
+        const shieldMaxed = ship.maxShields >= 5;
+        document.querySelectorAll('.upg-btn').forEach(btn => {
+          const type = btn.dataset.upg;
+          const cost = costs[type] || 1;
+          const isWeapon = type === 'pierce' || type === 'homing' || type === 'triple';
+          const isShieldMax = type === 'shield' && shieldMaxed;
+          if (type === 'shield') {
+            btn.querySelector('div:last-child').textContent = shieldMaxed ? 'Max 5' : '1 💎';
+          }
+          const disabled = mins < cost || (isWeapon && hasWeapon) || isShieldMax;
+          btn.disabled = disabled;
+          btn.classList.toggle('opacity-40', disabled);
+        });
+      }
+
       function startShipInspectHold(ship) {
         clearTimeout(game.holdInspectTimer);
         game.inspectShip = null;
         game.holdInspectTimer = setTimeout(() => {
-          game.inspectShip = ship;
+          const cur = currentPlayer();
+          if (cur && !cur.isBot && ship.owner === cur.id && game.phase === 'aim') {
+            openShipUpgradeModal(ship);
+          } else {
+            game.inspectShip = ship;
+          }
         }, 420);
       }
 
@@ -2941,6 +3592,50 @@
       document.getElementById('btn-sound').addEventListener('click', (e) => {
         Sound.muted = !Sound.muted;
         e.currentTarget.textContent = Sound.muted ? '🔇 Sound: Off' : '🔊 Sound: On';
+      });
+
+      document.getElementById('btn-close-upg').addEventListener('click', () => {
+        document.getElementById('upgrade-modal').classList.add('hidden');
+        game.upgradeShipTarget = null;
+      });
+
+      document.querySelectorAll('.upg-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const ship = game.upgradeShipTarget;
+          if (!ship) return;
+          const owner = game.players.find(p => p.id === ship.owner);
+          if (!owner) return;
+          const type = btn.dataset.upg;
+          const costs = { shield: 1, range: 1, homing: 1, triple: 1, pierce: 5 };
+          const cost = costs[type] || 1;
+          if ((owner.minerals || 0) < cost) return;
+          const hasWeapon = Boolean(ship.pierce || ship.homing || ship.tripleShot);
+
+          if (type === 'shield' && ship.maxShields < 5) {
+            owner.minerals -= cost;
+            ship.maxShields = Math.min(5, ship.maxShields + 1);
+            ship.shields = Math.min(ship.maxShields, ship.shields + 1);
+            Sound.fortify();
+          } else if (type === 'range') {
+            owner.minerals -= cost;
+            ship.rangeBonus = (ship.rangeBonus || 0) + 1;
+            Sound.upgrade();
+          } else if (type === 'homing' && !hasWeapon) {
+            owner.minerals -= cost;
+            ship.homing = true;
+            Sound.charge();
+          } else if (type === 'triple' && !hasWeapon) {
+            owner.minerals -= cost;
+            ship.tripleShot = true;
+            Sound.charge();
+          } else if (type === 'pierce' && !hasWeapon) {
+            owner.minerals -= cost;
+            ship.pierce = true;
+            Sound.charge();
+          }
+          spawnParticles(ship.x, ship.y, '#E879F9', 16);
+          refreshUpgradeModal();
+        });
       });
 
       window.addEventListener('resize', resizeCanvas);
